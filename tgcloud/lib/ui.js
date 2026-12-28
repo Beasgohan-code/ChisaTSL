@@ -173,3 +173,103 @@ export function buildPlayerKeyboard({
     ],
   };
 }
+
+/**
+ * Exact `setting_markup` from `src/utils/inline.rs`.
+ */
+export function buildSettingMarkup() {
+  return {
+    inline_keyboard: [
+      [
+        { text: 'Audio Quality', callback_data: 'AQ', style: 'primary' },
+        { text: 'Video Quality', callback_data: 'VQ', style: 'primary' },
+      ],
+      [
+        { text: 'Auth Users', callback_data: 'AU', style: 'primary' },
+        { text: 'Language', callback_data: 'LG', style: 'primary' },
+      ],
+      [
+        { text: 'Play Mode', callback_data: 'PM', style: 'primary' },
+        { text: 'Clean Mode', callback_data: 'CM', style: 'primary' },
+      ],
+      [{ text: 'Instant Play', callback_data: 'IP', style: 'success' }],
+      [{ text: 'Close', callback_data: 'close', style: 'danger' }],
+    ],
+  };
+}
+
+function qualityBtn(label, cb, selected) {
+  return selected
+    ? { text: label, callback_data: cb, style: 'success' }
+    : { text: label, callback_data: cb };
+}
+
+/**
+ * Exact `audio_quality_markup` from `src/utils/inline.rs`.
+ */
+export function buildAudioQualityMarkup(current = 'HIGH') {
+  return {
+    inline_keyboard: [
+      [
+        qualityBtn('Low', 'LOW', current === 'LOW'),
+        qualityBtn('Medium', 'MEDIUM', current === 'MEDIUM'),
+      ],
+      [
+        qualityBtn('High', 'HIGH', current === 'HIGH'),
+        qualityBtn('Studio', 'STUDIO', current === 'STUDIO'),
+      ],
+      [
+        { text: 'Back', callback_data: 'settingsback_helper' },
+        { text: 'Close', callback_data: 'close', style: 'danger' },
+      ],
+    ],
+  };
+}
+
+/**
+ * Exact `video_quality_markup` from `src/utils/inline.rs`.
+ */
+export function buildVideoQualityMarkup(current = 'HD_720p') {
+  return {
+    inline_keyboard: [
+      [
+        qualityBtn('360p', 'SD_360p', current === 'SD_360p'),
+        qualityBtn('480p', 'SD_480p', current === 'SD_480p'),
+      ],
+      [
+        qualityBtn('720p', 'HD_720p', current === 'HD_720p'),
+        qualityBtn('1080p', 'FHD_1080p', current === 'FHD_1080p'),
+      ],
+      [
+        qualityBtn('2K', 'QHD_2K', current === 'QHD_2K'),
+        qualityBtn('4K', 'UHD_4K', current === 'UHD_4K'),
+      ],
+      [
+        { text: 'Back', callback_data: 'settingsback_helper' },
+        { text: 'Close', callback_data: 'close', style: 'danger' },
+      ],
+    ],
+  };
+}
+
+/**
+ * Exact `auth_users_markup` from `src/utils/inline.rs`.
+ */
+export function buildAuthUsersMarkup(everyoneMode = false) {
+  return {
+    inline_keyboard: [
+      [
+        {
+          text: everyoneMode ? 'Auth: Everyone' : 'Auth: Admins Only',
+          callback_data: 'AUTH',
+          style: 'primary',
+        },
+      ],
+      [{ text: 'Auth List', callback_data: 'AUTHLIST', style: 'primary' }],
+      [
+        { text: 'Back', callback_data: 'settingsback_helper' },
+        { text: 'Close', callback_data: 'close', style: 'danger' },
+      ],
+    ],
+  };
+}

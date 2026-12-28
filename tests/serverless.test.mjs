@@ -265,3 +265,42 @@ test('activity logger redacts URLs and secrets; dispatch client signs jobs', asy
   assert.equal(captured.url, 'https://runtime.example/v1/jobs');
   assert.ok(captured.init.headers['x-chisa-signature']);
 });
+
+test('settings, audio quality, video quality, and auth markups match src/utils/inline.rs callbacks', async () => {
+  const {
+    buildSettingMarkup,
+    buildAudioQualityMarkup,
+    buildVideoQualityMarkup,
+    buildAuthUsersMarkup,
+  } = await import('../tgcloud/lib/ui.js');
+
+  const st = buildSettingMarkup();
+  assert.equal(st.inline_keyboard.length, 5);
+  assert.deepEqual(
+    st.inline_keyboard.flat().map((b) => b.callback_data),
+    ['AQ', 'VQ', 'AU', 'LG', 'PM', 'CM', 'IP', 'close'],
+  );
+
+  const aq = buildAudioQualityMarkup('STUDIO');
+  assert.equal(aq.inline_keyboard.length, 3);
+  assert.equal(aq.inline_keyboard[1][1].style, 'success');
+  assert.deepEqual(
+    aq.inline_keyboard.flat().map((b) => b.callback_data),
+    ['LOW', 'MEDIUM', 'HIGH', 'STUDIO', 'settingsback_helper', 'close'],
+  );
+
+  const vq = buildVideoQualityMarkup('HD_720p');
+  assert.equal(vq.inline_keyboard.length, 4);
+  assert.equal(vq.inline_keyboard[1][0].style, 'success');
+  assert.deepEqual(
+    vq.inline_keyboard.flat().map((b) => b.callback_data),
+    ['SD_360p', 'SD_480p', 'HD_720p', 'FHD_1080p', 'QHD_2K', 'UHD_4K', 'settingsback_helper', 'close'],
+  );
+
+  const au = buildAuthUsersMarkup(true);
+  assert.equal(au.inline_keyboard.length, 3);
+  assert.deepEqual(
+    au.inline_keyboard.flat().map((b) => b.callback_data),
+    ['AUTH', 'AUTHLIST', 'settingsback_helper', 'close'],
+  );
+});
