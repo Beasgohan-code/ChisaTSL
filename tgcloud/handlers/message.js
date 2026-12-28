@@ -6,6 +6,7 @@ import {
   buildPlayerKeyboard,
   buildSettingMarkup,
   buildStatsButtons,
+  buildLanguagesKeyboard,
   escapeHtml,
 } from '../lib/ui.js';
 import { t } from '../lib/i18n.js';
@@ -111,6 +112,18 @@ export default async function handleMessage(message, ctx = {}) {
         });
       }
       return { ok: true, action: 'stats' };
+    }
+
+    case 'lang': {
+      if (api?.sendMessage) {
+        await api.sendMessage({
+          chat_id: chatId,
+          text: '<b>Select Language</b>',
+          parse_mode: 'HTML',
+          reply_markup: buildLanguagesKeyboard('en'),
+        });
+      }
+      return { ok: true, action: 'lang' };
     }
 
     case 'play':

@@ -440,3 +440,40 @@ export function buildAutoplayMarkup(chatId, enabled = true) {
     ],
   };
 }
+
+export const AVAILABLE_LANGUAGES = Object.freeze([
+  ['en', 'English'], ['ar', 'العربية'], ['as', 'অসমীয়া'], ['bg', 'Български'],
+  ['bn', 'বাংলা'], ['ckb', 'کوردی'], ['cs', 'Čeština'], ['da', 'Dansk'],
+  ['de', 'Deutsch'], ['el', 'Ελληνικά'], ['es', 'Español'], ['fa', 'فارسی'],
+  ['fi', 'Suomi'], ['fil', 'Filipino'], ['fr', 'Français'], ['gu', 'ગુજરાતી'],
+  ['he', 'עברית'], ['hi', 'हिन्दी'], ['hu', 'Magyar'], ['id', 'Indonesia'],
+  ['it', 'Italiano'], ['ja', '日本語'], ['kn', 'ಕನ್ನಡ'], ['ko', '한국어'],
+  ['ml', 'മലയാളം'], ['mr', 'मराठी'], ['ms', 'Melayu'], ['my', 'မြန်မာ'],
+  ['ne', 'नेपाली'], ['nl', 'Nederlands'], ['no', 'Norsk'], ['or', 'ଓଡ଼ିଆ'],
+  ['pa', 'ਪੰਜਾਬੀ'], ['pl', 'Polski'], ['ps', 'پښتو'], ['pt', 'Português'],
+  ['ro', 'Română'], ['ru', 'Русский'], ['si', 'සිංහල'], ['sk', 'Slovenčina'],
+  ['sv', 'Svenska'], ['sw', 'Kiswahili'], ['ta', 'தமிழ்'], ['te', 'తెలుగు'],
+  ['th', 'ไทย'], ['tr', 'Türkçe'], ['uk', 'Українська'], ['ur', 'اردو'],
+  ['vi', 'Tiếng Việt'], ['zh', '中文'],
+]);
+
+/**
+ * Exact 2-column `languages_keyboard` from `src/utils/inline.rs`.
+ */
+export function buildLanguagesKeyboard(currentLang = 'en') {
+  const rows = [];
+  for (let i = 0; i < AVAILABLE_LANGUAGES.length; i += 2) {
+    rows.push(
+      AVAILABLE_LANGUAGES.slice(i, i + 2).map(([code, name]) => ({
+        text: name,
+        callback_data: `languages:${code}`,
+        ...(code === currentLang ? { style: 'success' } : {}),
+      })),
+    );
+  }
+  rows.push([
+    { text: 'Back', callback_data: 'settingsback_helper' },
+    { text: 'Close', callback_data: 'close', style: 'danger' },
+  ]);
+  return { inline_keyboard: rows };
+}

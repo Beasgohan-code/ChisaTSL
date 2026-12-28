@@ -10,6 +10,7 @@ import {
   buildInstantplayMarkup,
   buildGetStatsMarkup,
   buildStatsButtons,
+  buildLanguagesKeyboard,
 } from '../lib/ui.js';
 import { setChatSetting } from '../lib/moderation.js';
 import { t } from '../lib/i18n.js';
@@ -180,6 +181,21 @@ export default async function handleCallbackQuery(query, ctx = {}) {
     await setChatSetting(db, targetChatId, 'autoplay', next ? '1' : '0');
     await answer(next ? 'Autoplay enabled' : 'Autoplay disabled');
     return { ok: true, action: 'AutoplayToggle', chat_id: targetChatId, enabled: next };
+  }
+
+  // --- Language selector (exact src/utils/inline.rs callbacks) ---
+  if (data === 'LG' || data === 'lang_menu') {
+    const current = await getSetting(db, chatId, 'lang', 'en');
+    await editMarkup(buildLanguagesKeyboard(current));
+    await answer();
+    return { ok: true, action: 'LG', current };
+  }
+  if (data.startsWith('languages:')) {
+    const code = data.slice('languages:'.length);
+    await setChatSetting(db, chatId, 'lang', code);
+    await editMarkup(buildLanguagesKeyboard(code));
+    await answer(`Language: ${code}`);
+    return { ok: true, action: 'set_lang', code };
   }
 
   // --- Stats navigation ---
