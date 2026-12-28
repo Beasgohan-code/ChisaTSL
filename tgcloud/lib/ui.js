@@ -328,14 +328,115 @@ export function buildCleanmodeSettingsMarkup({ cleanmode = false, commanddelete 
 export function buildInstantplayMarkup(enabled = true) {
   return {
     inline_keyboard: [
-      [
-        { text: 'Instant Play', callback_data: 'INSTANTPLAYANSWER' },
+      [{ text: 'Instant Play', callback_data: 'INSTANTPLAYANSWER' },
         { text: enabled ? 'Enabled' : 'Disabled', callback_data: 'INSTANTPLAYCHANGE', style: enabled ? 'success' : 'danger' },
       ],
       [
         { text: 'Back', callback_data: 'settingsback_helper' },
         { text: 'Close', callback_data: 'close', style: 'danger' },
       ],
+    ],
+  };
+}
+
+/**
+ * Exact `stats_buttons` from `src/utils/inline.rs`.
+ */
+export function buildStatsButtons(isSudo = false) {
+  const topRow = isSudo
+    ? [
+        { text: 'Top Overall', callback_data: 'TopOverall', style: 'primary' },
+        { text: 'Bot Stats', callback_data: 'bot_stats_sudo', style: 'primary' },
+      ]
+    : [{ text: 'Top Overall', callback_data: 'TopOverall', style: 'primary' }];
+
+  return {
+    inline_keyboard: [
+      topRow,
+      [{ text: 'Close', callback_data: 'close', style: 'danger' }],
+    ],
+  };
+}
+
+/**
+ * Exact `get_stats_markup` from `src/utils/inline.rs`.
+ */
+export function buildGetStatsMarkup() {
+  return {
+    inline_keyboard: [
+      [{ text: 'Top Stats', callback_data: 'TOPMARKUPGET', style: 'primary' }],
+      [
+        { text: 'Tracks', callback_data: 'GetStatsNow Tracks|Global' },
+        { text: 'Chats', callback_data: 'GetStatsNow Chats|Global' },
+      ],
+      [
+        { text: 'Users', callback_data: 'GetStatsNow Users|Global' },
+        { text: 'Here', callback_data: 'GetStatsNow Here|Global' },
+      ],
+      [
+        { text: 'Back', callback_data: 'GlobalStats' },
+        { text: 'Close', callback_data: 'close', style: 'danger' },
+      ],
+    ],
+  };
+}
+
+/**
+ * Exact `back_stats_buttons` from `src/utils/inline.rs`.
+ */
+export function buildBackStatsButtons() {
+  return {
+    inline_keyboard: [
+      [
+        { text: 'Back', callback_data: 'GlobalStats' },
+        { text: 'Close', callback_data: 'close', style: 'danger' },
+      ],
+    ],
+  };
+}
+
+/**
+ * Exact `queue_markup` from `src/utils/inline.rs`.
+ */
+export function buildQueueMarkup(vidid, cplay) {
+  return {
+    inline_keyboard: [
+      [
+        { text: 'Queue List', callback_data: `GetQueued ${cplay}|${vidid}`, style: 'primary' },
+        { text: 'Close', callback_data: 'close', style: 'danger' },
+      ],
+    ],
+  };
+}
+
+/**
+ * Exact `queue_back_markup` from `src/utils/inline.rs`.
+ */
+export function buildQueueBackMarkup(cplay) {
+  return {
+    inline_keyboard: [
+      [
+        { text: 'Back', callback_data: `queue_back_timer ${cplay}` },
+        { text: 'Close', callback_data: 'close', style: 'danger' },
+      ],
+    ],
+  };
+}
+
+/**
+ * Exact `autoplay_markup` from `src/utils/inline.rs`.
+ */
+export function buildAutoplayMarkup(chatId, enabled = true) {
+  return {
+    inline_keyboard: [
+      [
+        {
+          text: enabled ? 'Turn Off Autoplay' : 'Turn On Autoplay',
+          callback_data: `AutoplayToggle|${chatId}`,
+          style: enabled ? 'danger' : 'success',
+        },
+      ],
+      [{ text: 'Close', callback_data: 'close', style: 'danger' }],
     ],
   };
 }

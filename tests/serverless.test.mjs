@@ -341,3 +341,51 @@ test('playmode, cleanmode, and instantplay markups match src/utils/inline.rs cal
     ['INSTANTPLAYANSWER', 'INSTANTPLAYCHANGE', 'settingsback_helper', 'close'],
   );
 });
+
+test('stats, queue, and autoplay markups match src/utils/inline.rs callbacks', async () => {
+  const {
+    buildStatsButtons,
+    buildGetStatsMarkup,
+    buildBackStatsButtons,
+    buildQueueMarkup,
+    buildQueueBackMarkup,
+    buildAutoplayMarkup,
+  } = await import('../tgcloud/lib/ui.js');
+
+  assert.deepEqual(
+    buildStatsButtons(true).inline_keyboard.flat().map((b) => b.callback_data),
+    ['TopOverall', 'bot_stats_sudo', 'close'],
+  );
+  assert.deepEqual(
+    buildStatsButtons(false).inline_keyboard.flat().map((b) => b.callback_data),
+    ['TopOverall', 'close'],
+  );
+  assert.deepEqual(
+    buildGetStatsMarkup().inline_keyboard.flat().map((b) => b.callback_data),
+    [
+      'TOPMARKUPGET',
+      'GetStatsNow Tracks|Global', 'GetStatsNow Chats|Global',
+      'GetStatsNow Users|Global', 'GetStatsNow Here|Global',
+      'GlobalStats', 'close',
+    ],
+  );
+  assert.deepEqual(
+    buildBackStatsButtons().inline_keyboard.flat().map((b) => b.callback_data),
+    ['GlobalStats', 'close'],
+  );
+  assert.deepEqual(
+    buildQueueMarkup('abc123', 'g').inline_keyboard.flat().map((b) => b.callback_data),
+    ['GetQueued g|abc123', 'close'],
+  );
+  assert.deepEqual(
+    buildQueueBackMarkup('g').inline_keyboard.flat().map((b) => b.callback_data),
+    ['queue_back_timer g', 'close'],
+  );
+
+  const apOn = buildAutoplayMarkup(-1001, true);
+  assert.equal(apOn.inline_keyboard[0][0].callback_data, 'AutoplayToggle|-1001');
+  assert.equal(apOn.inline_keyboard[0][0].style, 'danger');
+
+  const apOff = buildAutoplayMarkup(-1001, false);
+  assert.equal(apOff.inline_keyboard[0][0].style, 'success');
+});
