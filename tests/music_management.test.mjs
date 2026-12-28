@@ -96,3 +96,33 @@ test('DJ roles and per-group playback authorization', async () => {
   await removeDj(db, chatId, djUser);
   assert.equal(await canControlPlayback(db, chatId, djUser), false);
 });
+
+test('callback_query persists exact Multi-MusicBot settings callbacks on real SQLite', async () => {
+  const { default: handleCallbackQuery } = await import('../tgcloud/handlers/callback_query.js');
+  const db = await setupDb();
+  const chatId = -100777;
+  const edits = [];
+  const api = {
+    editMessageReplyMarkup: async (p) => edits.push(p),
+    answerCallbackQuery: async () => {},
+    deleteMessage: async () => {},
+  };
+  const base = (data) => ({ id: 'q1', data, message: { chat: { id: chatId }, message_id: 10 } });
+
+  assert.equal((await handleCallbackQuery(base('AQ'), { db, api })).current, 'HIGH');
+  assert.equal((await handleCallbackQuery(base('STUDIO'), { db, api })).value, 'STUDIO');
+  assert.equal((await handleCallbackQuery(base('AQ'), { db, api })).current, 'STUDIO');
+
+  assert.equal((await handleCallbackQuery(base('UHD_4K'), { db, api })).value, 'UHD_4K');
+  assert.equal((await handleCallbackQuery(base('VQ'), { db, api })).current, 'UHD_4K');
+
+  assert.equal((await handleCallbackQuery(base('AUTH'), { db, api })).everyone, false);
+  assert.equal((await handleCallbackQuery(base('CLEANMODE'), { db, api })).value, true);
+  assert.equal((await handleCallbackQuery(base('COMMANDELMODE'), { db, api })).value, true);
+  assert.equal((await handleCallbackQuery(base('INSTANTPLAYCHANGE'), { db, api })).enabled, false);
+  assert.equal((await handleCallbackQuery(base(`AutoplayToggle|${chatId}`), { db, api })).enabled, false);
+  assert.equal((await handleCallbackQuery(base('TopOverall'), { db, api })).action, 'TopOverall');
+  assert.equal((await handleCallbackQuery(base('GlobalStats'), { db, api })).action, 'GlobalStats');
+  assert.equal((await handleCallbackQuery(base('settingsback_helper'), { db, api })).action, 'settingsback_helper');
+  assert.ok(edits.length >= 10);
+});
