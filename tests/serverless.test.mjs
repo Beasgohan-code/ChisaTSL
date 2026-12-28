@@ -304,3 +304,40 @@ test('settings, audio quality, video quality, and auth markups match src/utils/i
     ['AUTH', 'AUTHLIST', 'settingsback_helper', 'close'],
   );
 });
+
+test('playmode, cleanmode, and instantplay markups match src/utils/inline.rs callbacks', async () => {
+  const {
+    buildPlaymodeUsersMarkup,
+    buildCleanmodeSettingsMarkup,
+    buildInstantplayMarkup,
+  } = await import('../tgcloud/lib/ui.js');
+
+  const pm = buildPlaymodeUsersMarkup({ direct: true, groupAuth: false, playtypeEveryone: true });
+  assert.equal(pm.inline_keyboard.length, 4);
+  assert.deepEqual(
+    pm.inline_keyboard.flat().map((b) => b.callback_data),
+    [
+      'SEARCHANSWER', 'MODECHANGE',
+      'AUTHANSWER', 'CHANNELMODECHANGE',
+      'PLAYTYPEANSWER', 'PLAYTYPECHANGE',
+      'settingsback_helper', 'close',
+    ],
+  );
+
+  const cm = buildCleanmodeSettingsMarkup({ cleanmode: true, commanddelete: false });
+  assert.equal(cm.inline_keyboard.length, 3);
+  assert.equal(cm.inline_keyboard[0][1].style, 'success');
+  assert.equal(cm.inline_keyboard[1][1].style, 'danger');
+  assert.deepEqual(
+    cm.inline_keyboard.flat().map((b) => b.callback_data),
+    ['CMANSWER', 'CLEANMODE', 'COMMANDANSWER', 'COMMANDELMODE', 'settingsback_helper', 'close'],
+  );
+
+  const ip = buildInstantplayMarkup(true);
+  assert.equal(ip.inline_keyboard.length, 2);
+  assert.equal(ip.inline_keyboard[0][1].style, 'success');
+  assert.deepEqual(
+    ip.inline_keyboard.flat().map((b) => b.callback_data),
+    ['INSTANTPLAYANSWER', 'INSTANTPLAYCHANGE', 'settingsback_helper', 'close'],
+  );
+});

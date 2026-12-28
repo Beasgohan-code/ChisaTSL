@@ -273,3 +273,69 @@ export function buildAuthUsersMarkup(everyoneMode = false) {
     ],
   };
 }
+
+/**
+ * Exact `playmode_users_markup` from `src/utils/inline.rs`.
+ */
+export function buildPlaymodeUsersMarkup({ direct = true, groupAuth = false, playtypeEveryone = true } = {}) {
+  return {
+    inline_keyboard: [
+      [
+        { text: 'Search Mode', callback_data: 'SEARCHANSWER' },
+        { text: direct ? 'Direct' : 'Inline', callback_data: 'MODECHANGE', style: 'primary' },
+      ],
+      [
+        { text: 'Auth Mode', callback_data: 'AUTHANSWER' },
+        { text: groupAuth ? 'Everyone' : 'Admins Only', callback_data: 'CHANNELMODECHANGE', style: 'primary' },
+      ],
+      [
+        { text: 'Play Type', callback_data: 'PLAYTYPEANSWER' },
+        { text: playtypeEveryone ? 'Everyone' : 'Admins Only', callback_data: 'PLAYTYPECHANGE', style: 'primary' },
+      ],
+      [
+        { text: 'Back', callback_data: 'settingsback_helper' },
+        { text: 'Close', callback_data: 'close', style: 'danger' },
+      ],
+    ],
+  };
+}
+
+/**
+ * Exact `cleanmode_settings_markup` from `src/utils/inline.rs`.
+ */
+export function buildCleanmodeSettingsMarkup({ cleanmode = false, commanddelete = false } = {}) {
+  return {
+    inline_keyboard: [
+      [
+        { text: 'Clean Mode', callback_data: 'CMANSWER' },
+        { text: cleanmode ? 'Enabled' : 'Disabled', callback_data: 'CLEANMODE', style: cleanmode ? 'success' : 'danger' },
+      ],
+      [
+        { text: 'Command Delete', callback_data: 'COMMANDANSWER' },
+        { text: commanddelete ? 'Enabled' : 'Disabled', callback_data: 'COMMANDELMODE', style: commanddelete ? 'success' : 'danger' },
+      ],
+      [
+        { text: 'Back', callback_data: 'settingsback_helper' },
+        { text: 'Close', callback_data: 'close', style: 'danger' },
+      ],
+    ],
+  };
+}
+
+/**
+ * Exact `instantplay_markup` from `src/utils/inline.rs`.
+ */
+export function buildInstantplayMarkup(enabled = true) {
+  return {
+    inline_keyboard: [
+      [
+        { text: 'Instant Play', callback_data: 'INSTANTPLAYANSWER' },
+        { text: enabled ? 'Enabled' : 'Disabled', callback_data: 'INSTANTPLAYCHANGE', style: enabled ? 'success' : 'danger' },
+      ],
+      [
+        { text: 'Back', callback_data: 'settingsback_helper' },
+        { text: 'Close', callback_data: 'close', style: 'danger' },
+      ],
+    ],
+  };
+}
