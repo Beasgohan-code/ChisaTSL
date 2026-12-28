@@ -1,0 +1,16 @@
+{
+  "name": "chisa-serverless",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Chisa (Multi-MusicBot) — Telegram Serverless-first control plane with persistent voice runtime contract",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "status": "npx tgcloud status",
+    "diff": "npx tgcloud diff",
+    "deploy": "npx tgcloud push"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
