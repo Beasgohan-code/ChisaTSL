@@ -203,6 +203,38 @@ export const TABLES_SQL = [
     expires_at INTEGER NOT NULL,
     used INTEGER NOT NULL DEFAULT 0
   );`,
+
+  // Named Playlists & Track Items (non-destructive migration)
+  `CREATE TABLE IF NOT EXISTS user_playlists (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    UNIQUE (user_id, name)
+  );`,
+  `CREATE INDEX IF NOT EXISTS idx_user_playlists_owner ON user_playlists (user_id);`,
+
+  `CREATE TABLE IF NOT EXISTS playlist_tracks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    playlist_id INTEGER NOT NULL,
+    position INTEGER NOT NULL,
+    track_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    duration_sec INTEGER,
+    source TEXT NOT NULL DEFAULT 'youtube',
+    added_at INTEGER NOT NULL
+  );`,
+  `CREATE INDEX IF NOT EXISTS idx_playlist_tracks_pid_pos ON playlist_tracks (playlist_id, position);`,
+
+  // Per-group DJ Roles
+  `CREATE TABLE IF NOT EXISTS dj_roles (
+    chat_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    added_by INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (chat_id, user_id)
+  );`,
 ];
 
 export default {

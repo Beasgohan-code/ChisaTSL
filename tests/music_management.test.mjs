@@ -1,0 +1,98 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+
+import { applySchema, createSqliteAdapter } from '../tgcloud/lib/db.js';
+import {
+  createPlaylist,
+  listPlaylists,
+  renamePlaylist,
+  deletePlaylist,
+  addTrackToPlaylist,
+  removeTrackFromPlaylist,
+  getPlaylistTracks,
+} from '../tgcloud/lib/playlists.js';
+import {
+  addDj,
+  removeDj,
+  listDjs,
+  setDjMode,
+  canControlPlayback,
+} from '../tgcloud/lib/dj.js';
+
+async function setupDb() {
+  const raw = new DatabaseSync(':memory:');
+  const db = createSqliteAdapter(raw);
+  await applySchema(db);
+  return db;
+}
+
+test('playlist CRUD, pagination, track management, and ownership enforcement', async () => {
+  const db = await setupDb();
+  const alice = 1001;
+  const bob = 1002;
+
+  const created = await createPlaylist(db, alice, 'Road Trip');
+  assert.equal(created.ok, true);
+  assert.equal(created.name, 'Road Trip');
+
+  const dup = await createPlaylist(db, alice, 'Road Trip');
+  assert.equal(dup.ok, false);
+  assert.equal(dup.error, 'playlist_exists');
+
+  // Bob cannot rename or delete Alice's playlist
+  const bobRename = await renamePlaylist(db, bob, created.id, 'Stolen');
+  assert.equal(bobRename.ok, false);
+  const bobDelete = await deletePlaylist(db, bob, created.id);
+  assert.equal(bobDelete.ok, false);
+
+  // Alice renames and adds tracks
+  const renamed = await renamePlaylist(db, alice, created.id, 'Night Drive');
+  assert.equal(renamed.ok, true);
+  const t1 = await addTrackToPlaylist(db, alice, created.id, { track_id: 'a1', title: 'Track A', duration_sec: 180 });
+  const t2 = await addTrackToPlaylist(db, alice, created.id, { track_id: 'b2', title: 'Track B', duration_sec: 210 });
+  assert.equal(t1.position, 1);
+  assert.equal(t2.position, 2);
+
+  // Remove first track
+  const rm = await removeTrackFromPlaylist(db, alice, created.id, t1.id);
+  assert.equal(rm.ok, true);
+  const tracks = await getPlaylistTracks(db, created.id);
+  assert.equal(tracks.length, 1);
+  assert.equal(tracks[0].title, 'Track B');
+
+  // Paginated list
+  const page = await listPlaylists(db, alice, { page: 1, pageSize: 5 });
+  assert.equal(page.total, 1);
+  assert.equal(page.items[0].name, 'Night Drive');
+
+  // Delete cleans up tracks
+  const del = await deletePlaylist(db, alice, created.id);
+  assert.equal(del.ok, true);
+  assert.equal((await getPlaylistTracks(db, created.id)).length, 0);
+});
+
+test('DJ roles and per-group playback authorization', async () => {
+  const db = await setupDb();
+  const chatId = -100555;
+  const admin = 1;
+  const djUser = 2;
+  const member = 3;
+
+  // DJ mode off: everyone can control playback
+  assert.equal(await canControlPlayback(db, chatId, member), true);
+
+  // Enable DJ mode: regular member blocked, admin allowed
+  await setDjMode(db, chatId, true);
+  assert.equal(await canControlPlayback(db, chatId, member), false);
+  assert.equal(await canControlPlayback(db, chatId, admin, { isAdmin: true }), true);
+
+  // Grant DJ role
+  await addDj(db, chatId, djUser, admin);
+  assert.equal((await listDjs(db, chatId)).length, 1);
+  assert.equal(await canControlPlayback(db, chatId, djUser), true);
+
+  // Revoke DJ role
+  await removeDj(db, chatId, djUser);
+  assert.equal(await canControlPlayback(db, chatId, djUser), false);
+});
