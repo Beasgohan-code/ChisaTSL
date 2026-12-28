@@ -1,5 +1,13 @@
 import { parseCommand } from '../lib/commands.js';
-import { buildStartKeyboard, buildHelpGridKeyboard, buildPlayerCaption, buildPlayerKeyboard, escapeHtml } from '../lib/ui.js';
+import {
+  buildStartKeyboard,
+  buildHelpGridKeyboard,
+  buildPlayerCaption,
+  buildPlayerKeyboard,
+  buildSettingMarkup,
+  buildStatsButtons,
+  escapeHtml,
+} from '../lib/ui.js';
 import { t } from '../lib/i18n.js';
 import { makeJob } from '../lib/jobs.js';
 import { parseGuardianDuration, parseLockTypes } from '../lib/permissions.js';
@@ -79,6 +87,30 @@ export default async function handleMessage(message, ctx = {}) {
         await api.sendMessage({ chat_id: chatId, text: t('pong'), parse_mode: 'HTML' });
       }
       return { ok: true, action: 'ping' };
+    }
+
+    case 'settings': {
+      if (api?.sendMessage) {
+        await api.sendMessage({
+          chat_id: chatId,
+          text: '<b>Settings</b>\nSelect an option below:',
+          parse_mode: 'HTML',
+          reply_markup: buildSettingMarkup(),
+        });
+      }
+      return { ok: true, action: 'settings' };
+    }
+
+    case 'stats': {
+      if (api?.sendMessage) {
+        await api.sendMessage({
+          chat_id: chatId,
+          text: '<b>Chisa Statistics</b>',
+          parse_mode: 'HTML',
+          reply_markup: buildStatsButtons(Boolean(ctx.isSudo)),
+        });
+      }
+      return { ok: true, action: 'stats' };
     }
 
     case 'play':
