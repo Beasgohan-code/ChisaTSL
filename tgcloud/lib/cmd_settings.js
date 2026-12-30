@@ -22,6 +22,7 @@ import {
 } from './content.js';
 import { t } from './i18n.js';
 import { activityEventCard, shouldEmit } from './logger.js';
+import { handleGroupPhoto } from './cmd_media.js';
 
 /** Upstream antiflood literals (`manage/mod.rs:1864`) — sent as HTML. */
 export const FLOOD_USAGE_TEXT = '🌊 Usage: /setflood &lt;2–100/off/no&gt;; /setfloodtimer &lt;2–100&gt; &lt;1s–1h&gt; (or off); '
@@ -521,8 +522,8 @@ export async function handleTitle(ctx) {
     if (ctx.api?.setChatDescription) await ctx.api.setChatDescription({ chat_id: ctx.chatId, description });
     return setSetting(ctx, 'chat_description', description);
   }
-  // setgpic / delgpic need multipart photo uploads — routed to the media worker.
-  return { ok: false, action: ctx.canonical, error: 'media_worker_required' };
+  // `setgpic`/`delgpic` are their own handler (`handleGroupPhoto`).
+  return { ok: false, action: ctx.canonical, error: 'usage' };
 }
 
 export async function handleFilterFamily(ctx) {
@@ -814,8 +815,8 @@ export const SETTINGS_COMMANDS = Object.freeze({
   title: handleTitle,
   setgtitle: handleTitle,
   setdescription: handleTitle,
-  setgpic: handleTitle,
-  delgpic: handleTitle,
+  setgpic: handleGroupPhoto,
+  delgpic: handleGroupPhoto,
   filter: handleFilterFamily,
   filters: handleFilterFamily,
   delfilter: handleFilterFamily,

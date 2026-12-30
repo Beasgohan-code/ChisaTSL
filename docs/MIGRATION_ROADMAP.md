@@ -43,12 +43,12 @@ _References to `src/...` and `strings/...` point at the upstream `Beasgohan-code
   auto-delete schedules jobs, saved filters auto-reply, AFK notices fire, `/raid on` declines
   join requests, welcome/goodbye greetings render `{mention}`, `{chat}`, `{count}` with
   clean-welcome deletion.
-- Automated tests: **83 tests** (`npm test`) on real in-memory `node:sqlite`.
+- Automated tests: **89 tests** (`npm test`) on real in-memory `node:sqlite`.
 
 ## Phase 3 — Remaining External / Production Work
 | Item | Why it is not done here | Owner action |
 | --- | --- | --- |
-| Media worker (`/q`, `/qt`, `setgpic`, sticker PNG) | Needs FFmpeg + fonts on a long-lived host; V8 isolates have neither | Deploy alongside the Rust runtime |
+| Media worker execution (`/q`, `/qt`, `setgpic`, sticker PNG, MP4 extraction) | Every decision, caption, limit and refusal is in the isolate and tested; the byte work (FFmpeg + fonts, multipart `setChatPhoto`) needs a long-lived host, and arrives as `runtime.media_upload` jobs with kinds `set_chat_photo`, `delete_chat_photo`, `sticker_png`, `animation_extract` | Implement those four job kinds in the Rust runtime |
 | `npx tgcloud push` | Requires the Serverless CLI access token from @BotFather | Enable Serverless, then `npx tgcloud login && npx tgcloud push` |
 | Live voice-chat playback | Needs the persistent Rust `tgcalls`/`ferogram` runtime answering `POST /v1/jobs` and posting signed events | Deploy runtime, then verify in a real group VC |
 | Rate limiting for `/play`, `/gcast`, `/tagall` | Bounded batches exist; per-user token buckets do not | Implement before public launch |

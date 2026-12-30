@@ -80,13 +80,15 @@ Ported control plane (`tgcloud/`), measured in this sandbox:
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Unit/integration suite | `npm test` | **73/73 pass** on real in-memory `node:sqlite` |
+| Unit/integration suite | `npm test` | **89/89 pass** on real in-memory `node:sqlite` |
 | Reply coverage | `node scripts/audit_replies.mjs` | **502/502 dispatches answered, 0 silent, 0 errors** |
 | Command surface | `tests/command_parity.test.mjs` | 321 aliases → 251 canonical, `UNHANDLED_COMMANDS === []` |
 | Callback surface | `tests/callback_ui.test.mjs` | every emitted `callback_data` is dispatched |
 | Localized templates | `tests/command_parity.test.mjs` | no rendered reply leaves an unfilled `{n}` |
 | Render primitives | `tests/rich_render.test.mjs` | `fmt_secs`, `xeno_bar`, `pbtn*`, `promote_mode`, `truncate_html`, `tr`/`trf`/`t` |
 | Edits & Guardian | `tests/edits_guardian.test.mjs` | gban/gmute edit deletion, Guardian edit timer + permits, `/antiedit` exemptions, `/raid` rights pre-flight, Guardian authorization |
+| Antiflood & locks | `tests/antiflood.test.mjs` | `antiflood_v2` bounds, all six actions, timer + consecutive windows, legacy `flood_limit` migration, 17 lock types, message-kind classification |
+| Media tools | `tests/media_tools.test.mjs` | reply scope, protected-content refusal, 8 MiB limits, validated pack links, `runtime.media_upload` job payloads |
 | Help grid | `tests/serverless.test.mjs`, `tests/callback_ui.test.mjs` | 25 categories, 4 cols × 6 rows, 2 pages, exact nav callbacks |
 
 Upstream baseline (recorded earlier, this sandbox):
@@ -95,3 +97,22 @@ Upstream baseline (recorded earlier, this sandbox):
   → **165 tests run in 4.314s — OK (skipped=4)**
 - **Rust toolchain (`cargo`):** not installed here, so `cargo test` remains unverified locally.
 - **Live Telegram / MongoDB / Voice:** never verified from this sandbox.
+
+## Media worker contract
+
+An isolate has no bot token for `getFile` downloads, no image codec and no
+multipart upload path, so every byte-level operation leaves as a signed job. The
+commands still validate, refuse and answer entirely in-isolate:
+
+| Job type | `kind` | Emitted by | Worker responsibility |
+| --- | --- | --- | --- |
+| `runtime.media_upload` | `set_chat_photo` | `/setgpic` | download the replied photo, POST multipart `setChatPhoto` |
+| `runtime.media_upload` | `delete_chat_photo` | `/delgpic` | `deleteChatPhoto` |
+| `runtime.media_upload` | `sticker_png` | `/getsticker` | WebP → PNG inside 512px / 8 MiB limits, send as document |
+| `runtime.media_upload` | `animation_extract` | `/getvideo` | download the MP4 animation and re-send it untouched |
+| `runtime.quote` | — | `/q`, `/qt`, `/quotly` | Quotly render and upload |
+
+`/getsticker` and `/getvideo` already refuse video/animated stickers, non-MP4
+animations, oversized media and protected/cross-chat replies with the upstream
+literals, so the worker only ever receives a request that would have succeeded
+upstream.

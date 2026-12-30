@@ -6,7 +6,7 @@ Every feature from `Beasgohan-code/Multi-MusicBot` (`b12a894`, branch `arena/2a8
 
 Status Legend: **Working** | **Partially working** | **Broken** | **Missing** | **Unverified**
 
-Evidence for every row below comes from `node --test tests/*.test.mjs` (83 tests) on real `node:sqlite`, plus `node scripts/audit_replies.mjs` (502 dispatches, 0 silent). Anything that needs a live bot token, a live voice chat or FFmpeg is labelled **Unverified** — it has never been run against Telegram from this sandbox.
+Evidence for every row below comes from `node --test tests/*.test.mjs` (89 tests) on real `node:sqlite`, plus `node scripts/audit_replies.mjs` (502 dispatches, 0 silent). Anything that needs a live bot token, a live voice chat or FFmpeg is labelled **Unverified** — it has never been run against Telegram from this sandbox.
 
 ## 1. Command surface
 
@@ -60,8 +60,8 @@ Per-command tables (scope + aliases + handler) live in `docs/COMMAND_INVENTORY.m
 | Sudo Layer | `addsudo`/`delsudo`/`sudolist`/`broadcast`/`blacklistchat`/`whitelistchat`/`blacklistedchat`/`maintenance`/`block`/`unblock`/`blockedusers`/`set_var`/`get_var`/`del_var` | `src/plugins/sudo/mod.rs` | **Working** | `lib/cmd_sudo.js` |
 | Sudo Layer | `update`/`gitpull`/`up`/`restart`/`reboot`/`get_log`/`usage`/`speedtest`/`autoend`/`activevc`/`activevideo`/`ac` | `src/plugins/sudo/mod.rs` | **Working** (delegated to the runtime — an isolate cannot restart a bot process) | `lib/cmd_sudo.js` (`runtime.*` jobs) |
 | Tools | `id`/`info`/`admins`/`staff`/`bots`/`pinned`/`invitelink`/`report`/`reports`/`connect`/`disconnect`/`connection`/`privacy`/`botperms`/`admincache`/`abuse`/`abusestats`/`title`/`setgtitle`/`setdescription` | `src/plugins/manage/mod.rs`, `tools/mod.rs` | **Working** | `lib/cmd_core.js`, `lib/cmd_settings.js` |
-| Tools | `setgpic`/`delgpic` | `src/plugins/manage/mod.rs` | **Partially working** — needs multipart photo upload via the media worker | `runtime.media_upload` |
-| Stickers | `stickers`/`stickerid`/`stickerinfo`/`stinfo`/`getsticker`/`getvideo`/`setsticker` | `src/plugins/stickers.rs` | **Working** | `lib/cmd_media.js` |
+| Tools | `setgpic`/`delgpic` | `src/plugins/manage/mod.rs` | **Working** (largest replied photo validated in-isolate, bytes uploaded by the media worker — `setChatPhoto` refuses a reused `file_id`) | `lib/cmd_media.js` (`runtime.media_upload`, kinds `set_chat_photo`/`delete_chat_photo`) |
+| Stickers | `stickers`/`stickerid`/`stickerinfo`/`stinfo`/`getsticker`/`getvideo`/`setsticker` | `src/plugins/stickers.rs` | **Working** (reply scope, protected-content refusal, 8 MiB limit, validated pack links, verbatim captions/notices; PNG + MP4 work queued as `runtime.media_upload` jobs `sticker_png`/`animation_extract`) | `lib/cmd_media.js` |
 | Quotly | `q`/`qt`/`quotly` | `src/plugins/quotes.rs` | **Working** (job dispatch; rendering needs FFmpeg + fonts on the runtime) | `lib/cmd_media.js` |
 | Activity Feed | `#New_Start`, `#New_User`, `#New_Group`, `#Bot_Added/Removed`, `#Song_Queued`, playback/voice cards, `#BotStarted`/`#BotStopped` | `src/utils/activity_logger.rs` | **Working** (verbatim card port incl. `song_queue_card`, `identity_card`, `safe_label`) | `lib/logger.js` + `lib/ui_cards.js` |
 | Health/Metrics | `/health` | `src/web/mod.rs` | **Working** | `endpoints/health.js` |

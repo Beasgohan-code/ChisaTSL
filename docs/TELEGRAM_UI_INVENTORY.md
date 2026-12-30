@@ -372,3 +372,33 @@ button cannot ship unrouted.
 
 > The `confirmations` table exists in `tgcloud/schema.js` but is unused: upstream
 > confirms destructive actions through MongoDB write acks, not callback tokens.
+
+## 17. Sticker, quote and chat-photo tools
+
+`lib/cmd_media.js` ports `src/plugins/stickers.rs` decision-for-decision; the
+byte work is queued to the runtime (`runtime.media_upload`, kinds
+`set_chat_photo`, `delete_chat_photo`, `sticker_png`, `animation_extract`).
+
+- `/stickers` posts the upstream help card verbatim (`Stickers & extraction`,
+  8 MiB, two jobs at a time, and the explicit "not yet available" note for
+  `/kang`, `/unkang`, `/getvidsticker`, `/mmf`).
+- Every sticker command is reply-scoped. The notices are the upstream literals:
+  `Reply to a sticker (or MP4 animation for /getvideo). See /stickers.`,
+  `Protected or cross-chat content cannot be extracted.` (cross-chat reply,
+  protected message, protected reply or protected chat),
+  `This command takes no arguments. Reply to the media; see /stickers.`,
+  `/getsticker supports static stickers only. WebM/TGS conversion is not yet
+  available.`, `Sticker exceeds the 8 MiB limit.`, `Media exceeds the 8 MiB
+  limit.`, `Reply to a Telegram MP4 animation. Actual GIF transcoding is not yet
+  available.`
+- `/stickerid` copies `<code>{file_id}</code>` under a `📋 Sticker file ID`
+  header. `/stickerinfo` renders the `✏️ Sticker details` blockquote
+  (`Type · Emoji · Dimensions · Bytes · Pack · Unique ID`), the file id below it
+  and, when the pack name is `[A-Za-z0-9_]{1,64}`, an `Open sticker pack` URL
+  button — `t.me/addstickers/<name>`, or `t.me/addemoji/<name>` for custom emoji
+  packs. Unsafe names never become buttons.
+- `/setgpic` picks the largest replied photo size and queues the upload;
+  `/delgpic` queues the removal. Both answer `… queued for the media worker.` so
+  the confirmation is not a false success claim.
+- `/stickers` doubles as the `/setsticker on|off` status card; the value is
+  stored as `chat_settings.sticker_kang`.

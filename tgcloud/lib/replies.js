@@ -311,9 +311,12 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
     case 'setdescription':
       return { text: tr('manage_group_desc_updated', lang) };
     case 'setgpic':
-      return { text: r.error === 'usage' ? tr('manage_usage_setgpic', lang) : tr('manage_group_photo_updated', lang) };
     case 'delgpic':
-      return { text: tr('manage_group_photo_removed', lang) };
+      // `setChatPhoto` needs the bytes; the handler queues a media-worker job.
+      if (r.error === 'usage') return { text: tr('manage_usage_setgpic', lang) };
+      return { text: r.text ?? (canonical === 'delgpic'
+        ? tr('manage_group_photo_removed', lang)
+        : tr('manage_group_photo_updated', lang)) };
     case 'invitelink':
       return { text: String(r.invite_link ?? '') || tr('manage_invite_link_failed', lang) };
     case 'setlog':
@@ -482,6 +485,8 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
       if (r.text) return { text: r.text };
       return { text: trf('manage_toggle_set', lang, ['Raid mode', ON_OFF(r.enabled, lang)]) };
     case 'stickers':
+      if (r.text) return { text: r.text };
+      // fall through to the toggle family when only `enabled` is set
     case 'videomode':
     case 'strongwarn':
     case 'reports':
@@ -585,15 +590,9 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
     case 'getsticker':
     case 'getvideo':
     case 'stickerid':
-    case 'stickerinfo': {
-      const lines = [];
-      if (r.emoji) lines.push(`<b>Emoji:</b> ${escapeHtml(String(r.emoji))}`);
-      if (r.file_unique_id) lines.push(`<b>Unique ID:</b> <code>${escapeHtml(String(r.file_unique_id))}</code>`);
-      if (r.set_name) lines.push(`<b>Pack:</b> ${escapeHtml(String(r.set_name))}`);
-      if (r.is_animated) lines.push('<b>Animated</b>');
-      if (r.is_video) lines.push('<b>Video</b>');
-      return { text: lines.join('\n') || tr('general_2', lang) };
-    }
+    case 'stickerinfo':
+      // `stickers.rs` answers with fixed English notices and captions.
+      return { text: r.text ?? tr('general_2', lang), markup: r.markup };
     case 'privacy':
       return { text: String(r.text ?? r.privacy ?? '') || tr('general_2', lang) };
     case 'get_var':
