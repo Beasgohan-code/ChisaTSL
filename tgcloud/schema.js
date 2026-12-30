@@ -141,6 +141,7 @@ export const TABLES_SQL = [
     chat_id INTEGER NOT NULL,
     user_id INTEGER NOT NULL,
     granted_by INTEGER NOT NULL,
+    expires_at INTEGER,
     created_at INTEGER NOT NULL,
     PRIMARY KEY (chat_id, user_id)
   );`,
@@ -235,6 +236,92 @@ export const TABLES_SQL = [
     created_at INTEGER NOT NULL,
     PRIMARY KEY (chat_id, user_id)
   );`,
+
+  // ── Owner / sudo layer (MongoDB `sudo_users`, `blacklisted_chats`, ...) ──
+  `CREATE TABLE IF NOT EXISTS sudo_users (
+    user_id INTEGER PRIMARY KEY,
+    added_by INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  );`,
+  `CREATE TABLE IF NOT EXISTS blacklisted_chats (
+    chat_id INTEGER PRIMARY KEY,
+    reason TEXT,
+    added_by INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  );`,
+  `CREATE TABLE IF NOT EXISTS global_bans (
+    user_id INTEGER PRIMARY KEY,
+    reason TEXT,
+    added_by INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  );`,
+  `CREATE TABLE IF NOT EXISTS global_mutes (
+    user_id INTEGER PRIMARY KEY,
+    reason TEXT,
+    added_by INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  );`,
+  `CREATE TABLE IF NOT EXISTS blocked_users (
+    user_id INTEGER PRIMARY KEY,
+    reason TEXT,
+    added_by INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  );`,
+  `CREATE TABLE IF NOT EXISTS authorized_chats (
+    chat_id INTEGER PRIMARY KEY,
+    added_by INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  );`,
+  `CREATE TABLE IF NOT EXISTS sudo_vars (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+  );`,
+
+  // ── Per-chat moderation data (MongoDB `blacklist_words`, `blstickers`, `approvals`) ──
+  `CREATE TABLE IF NOT EXISTS chat_blacklist_words (
+    chat_id INTEGER NOT NULL,
+    word TEXT NOT NULL,
+    action TEXT NOT NULL DEFAULT 'delete',
+    added_by INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (chat_id, word)
+  );`,
+  `CREATE TABLE IF NOT EXISTS chat_blacklist_stickers (
+    chat_id INTEGER NOT NULL,
+    file_unique_id TEXT NOT NULL,
+    added_by INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (chat_id, file_unique_id)
+  );`,
+  `CREATE TABLE IF NOT EXISTS approved_users (
+    chat_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    added_by INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (chat_id, user_id)
+  );`,
+  `CREATE TABLE IF NOT EXISTS disabled_commands (
+    chat_id INTEGER NOT NULL,
+    command TEXT NOT NULL,
+    disabled_by INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (chat_id, command)
+  );`,
+  `CREATE TABLE IF NOT EXISTS connected_chats (
+    user_id INTEGER NOT NULL,
+    chat_id INTEGER NOT NULL,
+    connected_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, chat_id)
+  );`,
+  `CREATE TABLE IF NOT EXISTS assistant_assignments (
+    chat_id INTEGER PRIMARY KEY,
+    assistant_index INTEGER NOT NULL,
+    assigned_by INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );`,
+  `CREATE INDEX IF NOT EXISTS idx_blacklist_words_chat ON chat_blacklist_words (chat_id);`,
+  `CREATE INDEX IF NOT EXISTS idx_disabled_commands_chat ON disabled_commands (chat_id);`,
 ];
 
 export default {

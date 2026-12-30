@@ -1,0 +1,235 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+
+import handleMessage from '../tgcloud/handlers/message.js';
+import { applySchema, createSqliteAdapter } from '../tgcloud/lib/db.js';
+import {
+  COMMAND_ALIASES, parseCommand, isKnownCommand,
+} from '../tgcloud/lib/commands.js';
+import {
+  ALL_CANONICAL_COMMANDS, UNHANDLED_COMMANDS, handlerFor, scopeFor,
+} from '../tgcloud/lib/dispatch.js';
+
+const SUDO_USER = 1;
+const ADMIN_USER = 2;
+const PLAIN_USER = 3;
+const CHAT_ID = -1001234567890;
+
+function makeApi(sink) {
+  const record = (name) => async (params) => {
+    sink.push({ method: name, params });
+    return {};
+  };
+  return {
+    sendMessage: async (params) => {
+      sink.push({ method: 'sendMessage', params });
+      return { message_id: 500 + sink.length };
+    },
+    getMe: async () => ({ id: 999, username: 'ChisaBot', first_name: 'Chisa' }),
+    getChat: async () => ({ id: CHAT_ID, title: 'Test Group', pinned_message: null }),
+    getChatMember: async (params) => ({
+      status: params.user_id === ADMIN_USER || params.user_id === SUDO_USER ? 'administrator' : 'member',
+    }),
+    getChatAdministrators: async () => [
+      { status: 'creator', user: { id: SUDO_USER, first_name: 'Owner', is_bot: false } },
+      { status: 'administrator', user: { id: ADMIN_USER, first_name: 'Admin', is_bot: false } },
+      { status: 'administrator', user: { id: 999, first_name: 'Chisa', is_bot: true } },
+    ],
+    exportChatInviteLink: async () => 'https://t.me/+invitehash',
+    restrictChatMember: record('restrictChatMember'),
+    banChatMember: record('banChatMember'),
+    unbanChatMember: record('unbanChatMember'),
+    promoteChatMember: record('promoteChatMember'),
+    deleteMessage: record('deleteMessage'),
+    deleteMessages: record('deleteMessages'),
+    pinChatMessage: record('pinChatMessage'),
+    unpinChatMessage: record('unpinChatMessage'),
+    setChatTitle: record('setChatTitle'),
+    setChatDescription: record('setChatDescription'),
+    answerCallbackQuery: record('answerCallbackQuery'),
+  };
+}
+
+async function makeDb() {
+  const raw = new DatabaseSync(':memory:');
+  const db = createSqliteAdapter(raw);
+  await applySchema(db);
+  await db.run('INSERT INTO sudo_users (user_id, added_by, created_at) VALUES (?, ?, ?)', [SUDO_USER, SUDO_USER, Date.now()]);
+  await db.run('INSERT INTO chats (chat_id, title, username, lang, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)', [
+    CHAT_ID, 'Test Group', 'testgroup', 'en', Date.now(), Date.now(),
+  ]);
+  return db;
+}
+
+function messageFor(canonical, userId) {
+  return {
+    chat: { id: CHAT_ID, type: 'supergroup', title: 'Test Group' },
+    from: { id: userId, first_name: 'Tester', username: 'tester' },
+    message_id: 42,
+    text: `/${canonical} 123456 5m url photo test`,
+    reply_to_message: {
+      message_id: 41,
+      from: { id: 444, first_name: 'Target', username: 'target' },
+      text: 'replied content',
+      sticker: { file_id: 'sticker-file', file_unique_id: 'sticker-unique', emoji: '🙂' },
+    },
+  };
+}
+
+test('every Multi-MusicBot alias resolves to a canonical command', () => {
+  assert.equal(Object.keys(COMMAND_ALIASES).length, 321);
+  assert.equal(ALL_CANONICAL_COMMANDS.length, 251);
+  for (const alias of Object.keys(COMMAND_ALIASES)) {
+    assert.ok(isKnownCommand(alias), `${alias} should be known`);
+    const parsed = parseCommand(`/${alias} arg`);
+    assert.ok(parsed, `${alias} should parse`);
+    assert.equal(parsed.canonical, COMMAND_ALIASES[alias]);
+  }
+});
+
+test('no canonical command is left without a handler', () => {
+  assert.deepEqual(UNHANDLED_COMMANDS, []);
+  for (const canonical of ALL_CANONICAL_COMMANDS) {
+    if (['start', 'help', 'ping', 'stats', 'gstats', 'lang', 'settings'].includes(canonical)) continue;
+    assert.ok(handlerFor(canonical), `${canonical} needs a handler`);
+    assert.ok(['public', 'admin', 'sudo'].includes(scopeFor(canonical)), `${canonical} needs a scope`);
+  }
+});
+
+test('every command executes through the message handler for owner, admin and member', async () => {
+  const db = await makeDb();
+  const results = { owner: [], admin: [], member: [] };
+
+  for (const [role, userId] of Object.entries({ owner: SUDO_USER, admin: ADMIN_USER, member: PLAIN_USER })) {
+    for (const canonical of ALL_CANONICAL_COMMANDS) {
+      const sink = [];
+      const api = makeApi(sink);
+      const res = await handleMessage(messageFor(canonical, userId), { api, db, botUsername: 'ChisaBot' });
+      assert.notEqual(res.action, 'unhandled', `${canonical} must not be unhandled (${role})`);
+      results[role].push({ canonical, res });
+    }
+  }
+
+  // Owner may run every command; nothing returns a permission error for the owner.
+  for (const { canonical, res } of results.owner) {
+    assert.notEqual(res.action, 'sudo_only', `${canonical} must be allowed for the owner`);
+    assert.notEqual(res.action, 'admin_only', `${canonical} must be allowed for the owner`);
+    assert.notEqual(res.error, 'runtime_error', `${canonical} crashed: ${res.error}`);
+  }
+
+  // Sudo-only commands are refused for a plain member.
+  for (const canonical of ['addsudo', 'broadcast', 'maintenance', 'gban', 'update', 'set_var']) {
+    const res = results.member.find((r) => r.canonical === canonical).res;
+    assert.equal(res.action, 'sudo_only', `${canonical} must be sudo-only`);
+  }
+
+  // Admin-only commands are refused for a plain member.
+  for (const canonical of ['ban', 'mute', 'warn', 'lock', 'setwelcome', 'disable']) {
+    const res = results.member.find((r) => r.canonical === canonical).res;
+    assert.equal(res.action, 'admin_only', `${canonical} must be admin-only`);
+  }
+});
+
+test('playback commands enqueue signed runtime jobs', async () => {
+  const db = await makeDb();
+  const api = makeApi([]);
+
+  const play = await handleMessage(messageFor('play', ADMIN_USER), { api, db });
+  assert.equal(play.action, 'queued_play');
+  assert.ok(play.job_id);
+
+  const skip = await handleMessage(messageFor('skip', ADMIN_USER), { api, db });
+  assert.equal(skip.action, 'queued_skip');
+  assert.equal(skip.canonical, 'skip');
+
+  const stop = await handleMessage(messageFor('stop', ADMIN_USER), { api, db });
+  assert.equal(stop.action, 'queued_stop');
+
+  const rows = await db.all('SELECT type FROM jobs ORDER BY created_at ASC');
+  assert.deepEqual(rows.map((r) => r.type), ['runtime.play', 'runtime.skip', 'runtime.stop']);
+
+  const usage = await handleMessage(
+    { ...messageFor('play', ADMIN_USER), text: '/play', reply_to_message: undefined },
+    { api, db },
+  );
+  assert.equal(usage.action, 'play_usage');
+});
+
+test('moderation commands persist to SQLite and call the Bot API', async () => {
+  const db = await makeDb();
+
+  const modSink = [];
+  const api = makeApi(modSink);
+  const target = 444;
+
+  const ban = await handleMessage(messageFor('ban', ADMIN_USER), { api, db });
+  assert.equal(ban.ok, true);
+  assert.equal(ban.banned, true);
+  assert.ok(modSink.some((c) => c.method === 'banChatMember' && c.params.user_id === target));
+
+  const mute = await handleMessage(messageFor('tmute', ADMIN_USER), { api, db });
+  assert.equal(mute.muted, true);
+  assert.equal(mute.duration_sec, 300);
+
+  const warn = await handleMessage(messageFor('warn', ADMIN_USER), { api, db });
+  assert.equal(warn.count, 1);
+  const warns = await handleMessage(messageFor('warns', ADMIN_USER), { api, db });
+  assert.equal(warns.warns.length, 1);
+
+  const lock = await handleMessage({ ...messageFor('lock', ADMIN_USER), text: '/lock url photo test' }, { api, db });
+  assert.deepEqual(lock.saved, ['url', 'photo']);
+  assert.deepEqual(lock.unknown, ['test']);
+
+  const welcome = await handleMessage({ ...messageFor('setwelcome', ADMIN_USER), text: '/setwelcome Hello {first}' }, { api, db });
+  assert.equal(welcome.value, 'Hello {first}');
+  const stored = await db.get('SELECT value FROM chat_settings WHERE chat_id = ? AND key = ?', [CHAT_ID, 'welcome_text']);
+  assert.equal(stored.value, 'Hello {first}');
+});
+
+test('sudo layer persists owner state', async () => {
+  const db = await makeDb();
+  const api = makeApi([]);
+
+  const sudo = await handleMessage(messageFor('addsudo', SUDO_USER), { api, db });
+  assert.equal(sudo.added, true);
+  assert.equal(sudo.user_id, 444);
+
+  const list = await handleMessage(messageFor('sudolist', SUDO_USER), { api, db });
+  assert.deepEqual(list.users, [SUDO_USER, 444]);
+
+  const gban = await handleMessage(messageFor('gban', SUDO_USER), { api, db });
+  assert.equal(gban.applied, true);
+  const blocked = await handleMessage(messageFor('gbanned', SUDO_USER), { api, db });
+  assert.deepEqual(blocked.users, [444]);
+
+  const setVar = await handleMessage({ ...messageFor('set_var', SUDO_USER), text: '/set_var FOO bar' }, { api, db });
+  assert.equal(setVar.saved, true);
+  const getVar = await handleMessage({ ...messageFor('get_var', SUDO_USER), text: '/get_var FOO' }, { api, db });
+  assert.equal(getVar.value, 'bar');
+
+  const maintenance = await handleMessage({ ...messageFor('maintenance', SUDO_USER), text: '/maintenance on' }, { api, db });
+  assert.equal(maintenance.enabled, true);
+});
+
+test('disabled commands and blacklisted chats are enforced', async () => {
+  const db = await makeDb();
+  const api = makeApi([]);
+
+  await handleMessage({ ...messageFor('disable', ADMIN_USER), text: '/disable play' }, { api, db });
+
+  const blocked = await handleMessage(messageFor('play', PLAIN_USER), { api, db });
+  assert.equal(blocked.action, 'command_disabled');
+
+  const adminBypass = await handleMessage(messageFor('play', ADMIN_USER), { api, db });
+  assert.equal(adminBypass.action, 'queued_play');
+
+  await db.run('INSERT INTO blacklisted_chats (chat_id, reason, added_by, created_at) VALUES (?, ?, ?, ?)', [
+    CHAT_ID, 'spam', SUDO_USER, Date.now(),
+  ]);
+  const ignored = await handleMessage(messageFor('ping', PLAIN_USER), { api, db });
+  assert.equal(ignored.action, 'ignored_blacklisted_chat');
+
+  const sudoStillWorks = await handleMessage(messageFor('ping', SUDO_USER), { api, db });
+  assert.equal(sudoStillWorks.action, 'ping');
+});

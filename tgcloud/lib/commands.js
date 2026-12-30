@@ -287,6 +287,14 @@ export const PUBLIC_COMMANDS = Object.freeze(new Set([
   'settings', 'stats', 'lang', 'queue', 'playlist', 'song', 'lyrics',
   'privacy', 'assistants', 'assistant', 'assistanthelp', 'assistantcheck',
   'stickers', 'id', 'dj', 'hot', 'persona', 'identify',
+  // Playback entry points — gated by playmode / DJ roles inside the handler.
+  'play', 'playforce', 'cplay', 'cplayforce', 'stream', 'cstream',
+  'streamforce', 'cstreamforce', 'channelplay', 'radio', 'playplaylist',
+  'addplaylist', 'delplaylist', 'pause', 'resume', 'skip', 'stop', 'seek',
+  'seekback', 'loop', 'shuffle', 'voteskip', 'autoplay', 'playmode',
+  'instantplay', 'lyrics_on', 'lyrics_off', 'lyrics_lang', 'lyrics_text',
+  'stickerid', 'stickerinfo', 'getsticker', 'getvideo', 'quote',
+  'quote_custom', 'quotly', 'afk', 'saved', 'notes', 'filters', 'locktypes',
 ]));
 
 /**
