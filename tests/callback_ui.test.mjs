@@ -27,7 +27,10 @@ function makeApi(sink) {
     return {};
   };
   return {
-    sendMessage: rec('sendMessage'),
+    sendMessage: async (params) => {
+      sink.push({ method: 'sendMessage', params });
+      return { message_id: 600 + sink.length, chat: params.chat_id ? { id: params.chat_id } : undefined };
+    },
     editMessageText: rec('editMessageText'),
     editMessageReplyMarkup: rec('editMessageReplyMarkup'),
     answerCallbackQuery: rec('answerCallbackQuery'),
@@ -409,8 +412,10 @@ test('group and private /start and /help use the matching panel', async () => {
   assert.equal(privateHelp.inline_keyboard.length, 7);
 
   await handleMessage({ chat: { id: 5, type: 'private' }, from: { id: 1 }, text: '/ping' }, { api, db });
-  const pingMarkup = sink.filter((c) => c.method === 'sendMessage').pop().params.reply_markup;
-  assert.equal(pingMarkup.inline_keyboard[0][0].text, 'Support');
+  // `/ping` sends the `ping_check_title` probe, then edits it to the status panel.
+  const edits = sink.filter((c) => c.method === 'editMessageText');
+  const pingMarkup = (edits.length ? edits : sink.filter((c) => c.method === 'sendMessage')).pop().params.reply_markup;
+  assert.equal(pingMarkup.inline_keyboard[0][0].text, 'sᴜᴘᴘᴏʀᴛ');
 });
 
 

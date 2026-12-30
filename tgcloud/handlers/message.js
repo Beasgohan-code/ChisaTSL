@@ -15,7 +15,7 @@ import {
   buildQueueCard,
   escapeHtml,
 } from '../lib/ui.js';
-import { preloadLanguage, t, tr, trf } from '../lib/i18n.js';
+import { preloadLanguage, t, tm, tr, trf } from '../lib/i18n.js';
 import { makeJob } from '../lib/jobs.js';
 import { handlerFor, scopeFor, CORE_UI_COMMANDS, UNHANDLED_COMMANDS } from '../lib/dispatch.js';
 import { isGroupChat, displayName } from '../lib/cmd_helpers.js';
@@ -216,55 +216,119 @@ export default async function handleMessage(message, ctx = {}) {
   // ── UI-only commands keep their dedicated card renderers ──
   switch (parsed.canonical) {
     case 'start': {
+      // Group: `start_7` (uptime) + `start_pannel`.
+      // Private: `welcome_headline` + `start_1` + `private_panel`,
+      // and `?start=help` opens the help grid directly — exactly `tools/mod.rs`.
       const inGroup = isGroupChat(message);
       const premium = ctx.premiumEmojis !== false;
+      const supportUrl = ctx.supportGroup || 'https://t.me/ChisaSupport';
+      const updatesUrl = ctx.supportChannel || 'https://t.me/ChisaUpdates';
+      const uptime = ctx.uptimeLabel || formatUptime(ctx.uptimeSec);
+      if (inGroup) {
+        if (api?.sendMessage) {
+          await api.sendMessage({
+            chat_id: chatId,
+            text: tm('start_7', lang, [uptime], { premium }),
+            parse_mode: 'HTML',
+            reply_markup: buildGroupStartPanel({ botUsername, supportUrl, updatesUrl, lang }),
+          });
+        }
+        return { ok: true, action: 'start', panel: 'group', uptime };
+      }
+      if (parsed.args.trim().toLowerCase() === 'help') {
+        if (api?.sendMessage) {
+          await api.sendMessage({
+            chat_id: chatId,
+            text: tm('help_1', lang, [supportUrl], { premium }),
+            parse_mode: 'HTML',
+            reply_markup: buildHelpGridKeyboard(0, { lang }),
+          });
+        }
+        return { ok: true, action: 'help_menu', panel: 'private', via: 'start_deeplink' };
+      }
       if (api?.sendMessage) {
-        // `start_1` upstream template, with {0} = bot mention.
+        const headline = escapeHtml(tr('welcome_headline', lang));
+        const body = tm('start_1', lang, [`@${botUsername}`], { premium })
+          .replace('<blockquote>', '<blockquote expandable>');
         await api.sendMessage({
           chat_id: chatId,
-          text: t('start_caption', lang, { 0: `@${botUsername}` }, { premium }),
+          text: `<b>${headline}</b>\n\n${body}`,
           parse_mode: 'HTML',
-          reply_markup: inGroup ? buildGroupStartPanel({ botUsername }) : buildStartKeyboard({ botUsername }),
+          reply_markup: buildStartKeyboard({ botUsername, supportUrl, updatesUrl, lang }),
         });
       }
-      return { ok: true, action: 'start', panel: inGroup ? 'group' : 'private' };
+      return { ok: true, action: 'start', panel: 'private' };
     }
 
     case 'help': {
       const inGroup = isGroupChat(message);
       const premium = ctx.premiumEmojis !== false;
+      const supportUrl = ctx.supportGroup || 'https://t.me/ChisaSupport';
       if (api?.sendMessage) {
-        // `help_1` in private (category grid), `help_2` in groups (deep link).
-        await api.sendMessage({
-          chat_id: chatId,
-          text: t(
-            inGroup ? 'help_group_caption' : 'help_private_caption',
-            lang,
-            { 0: ctx.supportGroup || 'https://t.me/ChisaSupport' },
-            { premium },
-          ),
-          parse_mode: 'HTML',
-          reply_markup: inGroup ? buildPrivateHelpPanel({ botUsername }) : buildHelpGridKeyboard(0, { lang }),
-        });
+        if (inGroup) {
+          // `help_menu_title` + `help_2`, then the private-panel deep link.
+          await api.sendMessage({
+            chat_id: chatId,
+            text: `${renderEmoji('HELP_SUPPORT')} <b>${escapeHtml(tr('help_menu_title', lang))}</b>\n\n${tm('help_2', lang, [], { premium })}`,
+            parse_mode: 'HTML',
+            reply_markup: buildPrivateHelpPanel({ botUsername, lang }),
+          });
+        } else {
+          await api.sendMessage({
+            chat_id: chatId,
+            text: tm('help_1', lang, [supportUrl], { premium }),
+            parse_mode: 'HTML',
+            reply_markup: buildHelpGridKeyboard(0, { lang }),
+          });
+        }
       }
       return { ok: true, action: 'help_menu', panel: inGroup ? 'group' : 'private' };
     }
 
     case 'ping': {
-      const card = buildPingCard({
-        latencyMs: Number(ctx.pingMs ?? ctx.latencyMs ?? 0),
-        uptimeLabel: ctx.uptimeLabel || formatUptime(ctx.uptimeSec),
-        hostMemPct: ctx.hostMemPct ?? null,
-      });
+      // `ping_check_title` probe, then the `ping_status_panel` result with the
+      // Support button — matches `tools/mod.rs` (`WIFI_PING` + measured latency).
+      const latencyMs = Number(ctx.pingMs ?? ctx.latencyMs ?? 0);
+      const uptime = ctx.uptimeLabel || formatUptime(ctx.uptimeSec);
+      const card = tm('ping_status_panel', lang, [
+        renderEmoji('WIFI_PING'),
+        renderEmoji('BOLT_FAST'),
+        latencyMs,
+        renderEmoji('CLOCK_DURATION'),
+        escapeHtml(uptime),
+        renderEmoji('DATABASE'),
+        (Number(ctx.hostMemPct ?? 0) || 0).toFixed(1),
+        renderEmoji('CPU_SERVER'),
+        (Number(ctx.hostCpuPct ?? 0) || 0).toFixed(1),
+        renderEmoji('FOLDER'),
+        (Number(ctx.hostDiskPct ?? 0) || 0).toFixed(1),
+        renderEmoji('TIMER'),
+      ], { premium: ctx.premiumEmojis !== false });
       if (api?.sendMessage) {
-        await api.sendMessage({
+        const sent = await api.sendMessage({
           chat_id: chatId,
-          text: card,
+          text: `${renderEmoji('WIFI_PING')} <b>${escapeHtml(tr('ping_check_title', lang))}</b>`,
           parse_mode: 'HTML',
-          reply_markup: buildSupportGroupMarkup(),
         });
+        const messageId = sent?.message_id;
+        if (messageId && api.editMessageText) {
+          await api.editMessageText({
+            chat_id: chatId,
+            message_id: messageId,
+            text: card,
+            parse_mode: 'HTML',
+            reply_markup: buildSupportGroupMarkup({ supportUrl: ctx.supportGroup || undefined, lang }),
+          });
+        } else {
+          await api.sendMessage({
+            chat_id: chatId,
+            text: card,
+            parse_mode: 'HTML',
+            reply_markup: buildSupportGroupMarkup({ supportUrl: ctx.supportGroup || undefined, lang }),
+          });
+        }
       }
-      return { ok: true, action: 'ping', text: card };
+      return { ok: true, action: 'ping', text: card, latency_ms: latencyMs };
     }
 
     case 'stats':

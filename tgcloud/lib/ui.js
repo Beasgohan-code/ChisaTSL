@@ -14,6 +14,7 @@ import {
   menuPagesRows,
   nowPlayingStateBody,
   pbtn,
+  pbtnUrl,
   playmodeUsersRows,
   settingRows,
 } from './panels.js';
@@ -37,54 +38,74 @@ export function escapeHtml(value) {
     .replace(/"/g, '&quot;');
 }
 
+/** Premium-emoji labelled button using the localized `S_B_*` keys. */
+function sbtn(key, callbackDataOrUrl, { lang = 'en', style = null, icon = null, url = false } = {}) {
+  const label = tr(key, lang);
+  return url
+    ? pbtnUrl(label, callbackDataOrUrl, style, icon)
+    : pbtn(label, callbackDataOrUrl, style, icon);
+}
+
 /**
- * Private `/start` panel — exact `inline::private_panel` layout:
- * Add Me / Updates+Support / Language / Commands. No Dev button.
+ * Private `/start` panel — exact `inline::private_panel`:
+ * [Add Me] / [Updates, Support] / [Language `LG`] / [Commands `settings_back_helper`].
  */
-export function buildStartKeyboard({ botUsername = 'ChisaBot', updatesUrl = DEFAULT_UPDATES_URL, supportUrl = DEFAULT_SUPPORT_URL } = {}) {
+export function buildStartKeyboard({
+  botUsername = 'ChisaBot',
+  updatesUrl = DEFAULT_UPDATES_URL,
+  supportUrl = DEFAULT_SUPPORT_URL,
+  lang = 'en',
+} = {}) {
   return {
     inline_keyboard: [
-      [{ text: 'Add Me', url: `https://t.me/${botUsername}?startgroup=true`, style: 'primary' }],
+      [sbtn('S_B_5', `https://t.me/${botUsername}?startgroup=true`, { lang, style: 'primary', icon: 'BOT', url: true })],
       [
-        { text: 'Updates', url: updatesUrl, style: 'success' },
-        { text: 'Support', url: supportUrl, style: 'success' },
+        sbtn('S_B_4', updatesUrl, { lang, style: 'success', icon: 'MEGAPHONE', url: true }),
+        sbtn('S_B_3', supportUrl, { lang, style: 'success', icon: 'CHAT_BUBBLE', url: true }),
       ],
-      [{ text: 'Language', callback_data: 'LG', style: 'primary' }],
-      [{ text: 'Commands', callback_data: 'settings_back_helper', style: 'primary' }],
+      [sbtn('ST_B_6', 'LG', { lang, style: 'primary', icon: 'GLOBE_LANG' })],
+      [sbtn('S_B_8', 'settings_back_helper', { lang, style: 'primary', icon: 'GRID' })],
     ],
   };
 }
 
 /**
- * Group `/start` panel — exact `inline::start_pannel` layout:
- * [Add Me, Settings] plus a support row when the URLs are configured.
+ * Group `/start` panel — exact `inline::start_pannel`:
+ * [Add Me, Settings `settings_helper`] plus the support row when configured.
  */
-export function buildGroupStartPanel({ botUsername = 'ChisaBot', updatesUrl = DEFAULT_UPDATES_URL, supportUrl = DEFAULT_SUPPORT_URL } = {}) {
+export function buildGroupStartPanel({
+  botUsername = 'ChisaBot',
+  updatesUrl = DEFAULT_UPDATES_URL,
+  supportUrl = DEFAULT_SUPPORT_URL,
+  lang = 'en',
+} = {}) {
   const rows = [[
-    { text: 'Add Me', url: `https://t.me/${botUsername}?startgroup=true`, style: 'primary' },
-    { text: 'Settings', callback_data: 'settings_helper', style: 'primary' },
+    sbtn('S_B_5', `https://t.me/${botUsername}?startgroup=true`, { lang, style: 'primary', icon: 'BOT', url: true }),
+    sbtn('S_B_2', 'settings_helper', { lang, style: 'primary', icon: 'SETTINGS' }),
   ]];
   const support = [];
-  if (String(updatesUrl).startsWith('http')) support.push({ text: 'Updates', url: updatesUrl, style: 'success' });
-  if (String(supportUrl).startsWith('http')) support.push({ text: 'Support', url: supportUrl, style: 'success' });
+  if (String(updatesUrl).startsWith('http')) {
+    support.push(sbtn('S_B_4', updatesUrl, { lang, style: 'success', icon: 'MEGAPHONE', url: true }));
+  }
+  if (String(supportUrl).startsWith('http')) {
+    support.push(sbtn('S_B_3', supportUrl, { lang, style: 'success', icon: 'CHAT_BUBBLE', url: true }));
+  }
   if (support.length) rows.push(support);
   return { inline_keyboard: rows };
 }
 
-/** `inline::support_group_markup` — single Support button used on `/ping`. */
-export function buildSupportGroupMarkup({ supportUrl = DEFAULT_SUPPORT_URL } = {}) {
-  return { inline_keyboard: [[{ text: 'Support', url: supportUrl, style: 'success' }]] };
+/** `inline::support_group_markup` — the single Support button used by `/ping`. */
+export function buildSupportGroupMarkup({ supportUrl = DEFAULT_SUPPORT_URL, lang = 'en' } = {}) {
+  return {
+    inline_keyboard: [[sbtn('S_B_3', supportUrl, { lang, style: 'success', icon: 'CHAT_BUBBLE', url: true })]],
+  };
 }
 
-/** `inline::private_help_panel` — group `/help` deep-link to the private menu. */
-export function buildPrivateHelpPanel({ botUsername = 'ChisaBot' } = {}) {
+/** `inline::private_help_panel` — group `/help` deep link into the private menu. */
+export function buildPrivateHelpPanel({ botUsername = 'ChisaBot', lang = 'en' } = {}) {
   return {
     inline_keyboard: [[
-      {
-        text: 'Open Help Menu',
-        url: `https://t.me/${botUsername}?start=help`,
-        style: 'primary',
-      },
+      sbtn('S_B_1', `https://t.me/${botUsername}?start=help`, { lang, style: 'primary', icon: 'GRID', url: true }),
     ]],
   };
 }
