@@ -94,8 +94,8 @@ export function buildPrivateHelpPanel({ botUsername = 'ChisaBot' } = {}) {
  * 16 management) in 4 columns, 6 category rows per page, then a Prev/Close/Next
  * navigation row. Page 0 shows 24 cells + navigation.
  */
-export function buildHelpGridKeyboard(page = 0, { close = true } = {}) {
-  const { rows } = helpKeyboardRows(page, { close });
+export function buildHelpGridKeyboard(page = 0, { close = true, lang = 'en' } = {}) {
+  const { rows } = helpKeyboardRows(page, { close, lang });
   return { inline_keyboard: rows };
 }
 

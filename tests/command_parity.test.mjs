@@ -309,3 +309,70 @@ test('enforcement loop deletes locked content and answers filters/AFK', async ()
   const allowed = await handleMessage(adminLink, { api, db });
   assert.notEqual(allowed.action, 'enforced_delete');
 });
+
+test('every canonical command answers Telegram for both sudo and plain users', async () => {
+  // Regression guard for the reply renderer: no command may finish silently.
+  const { renderReply } = await import('../tgcloud/lib/replies.js');
+  const { COMMAND_ALIASES } = await import('../tgcloud/lib/commands.js');
+  const aliasFor = new Map();
+  for (const [alias, canonical] of Object.entries(COMMAND_ALIASES)) {
+    if (!aliasFor.has(canonical)) aliasFor.set(canonical, alias);
+  }
+  const silent = [];
+  let index = 0;
+  for (const canonical of ALL_CANONICAL_COMMANDS) {
+    for (const userId of [SUDO_USER, PLAIN_USER]) {
+      index += 1;
+      const db = await makeDb();
+      const sink = [];
+      const api = makeApi(sink);
+      const chatId = CHAT_ID - index;
+      await db.run(
+        'INSERT INTO chats (chat_id, title, username, lang, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+        [chatId, 'Test Group', 'testgroup', 'en', Date.now(), Date.now()],
+      );
+      const result = await handleMessage({
+        chat: { id: chatId, type: 'supergroup', title: 'Test Group' },
+        from: { id: userId, first_name: 'Tester', username: 'tester' },
+        message_id: 42,
+        text: `/${aliasFor.get(canonical) || canonical} 123456 5m photo test`,
+        reply_to_message: {
+          message_id: 41,
+          from: { id: 444, first_name: 'Target', username: 'target' },
+          text: 'replied content',
+        },
+      }, { api, db, botUsername: 'ChisaBot' });
+      const sent = sink.some((call) => call.method === 'sendMessage');
+      if (!sent && !result.replied && !(typeof result.text === 'string' && result.text.trim())) {
+        // Handlers that legitimately stay quiet must not be silently dropped.
+        const fallback = renderReply({ canonical, result, lang: 'en' });
+        if (!fallback?.text) silent.push(`${canonical}:${userId}`);
+      }
+    }
+  }
+  assert.deepEqual(silent, [], `silent commands: ${silent.join(', ')}`);
+});
+
+test('no rendered reply leaves an unfilled {n} placeholder', async () => {
+  const { renderReply } = await import('../tgcloud/lib/replies.js');
+  const samples = [
+    ['ban', { ok: true, action: 'ban', user_id: 444, banned: true }],
+    ['warn', { ok: true, action: 'warn', user_id: 444, count: 1, limit: 3, reason: 'x' }],
+    ['lock', { ok: true, action: 'lock', lock_types: ['url'], unknown: ['bogus'] }],
+    ['promote', { ok: true, action: 'promote', user_id: 444, promoted: true, full: true }],
+    ['kickme', { ok: true, action: 'kickme', user_id: 3 }],
+    ['setwelcome', { ok: true, action: 'setwelcome', value: 'hi' }],
+    ['locktypes', { ok: true, action: 'locktypes', types: ['url', 'media'] }],
+    ['connect', { ok: true, action: 'connect', chat_id: -100 }],
+    ['export', { ok: true, action: 'export', chat_id: -100 }],
+    ['import', { ok: true, action: 'import' }],
+    ['blacklist', { ok: true, action: 'blacklist', word: 'spam', saved: true }],
+    ['tagall', { ok: true, action: 'tagall', max_users: 12, admins_only: true }],
+    ['radio', { ok: true, action: 'radio', station: 'lofi' }],
+  ];
+  for (const [canonical, result] of samples) {
+    const reply = renderReply({ canonical, result, lang: 'en' });
+    assert.ok(reply?.text, `${canonical} should render a reply`);
+    assert.equal(/\{\d+\}/.test(reply.text), false, `${canonical} left a placeholder: ${reply.text}`);
+  }
+});

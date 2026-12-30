@@ -116,7 +116,9 @@ test('callback_query persists exact Multi-MusicBot settings callbacks on real SQ
   assert.equal((await handleCallbackQuery(base('UHD_4K'), { db, api })).value, 'UHD_4K');
   assert.equal((await handleCallbackQuery(base('VQ'), { db, api })).current, 'UHD_4K');
 
-  assert.equal((await handleCallbackQuery(base('AUTH'), { db, api })).everyone, false);
+  // `AUTH` toggles `nonadmin_chat`; default is admins-only, so the first tap
+  // switches the chat to "Everyone" exactly like `toggle_nonadmin_chat`.
+  assert.equal((await handleCallbackQuery(base('AUTH'), { db, api })).everyone, true);
   assert.equal((await handleCallbackQuery(base('CLEANMODE'), { db, api })).value, true);
   assert.equal((await handleCallbackQuery(base('COMMANDELMODE'), { db, api })).value, true);
   assert.equal((await handleCallbackQuery(base('INSTANTPLAYCHANGE'), { db, api })).enabled, false);

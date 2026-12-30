@@ -15,11 +15,13 @@ import {
   buildQueueCard,
   escapeHtml,
 } from '../lib/ui.js';
-import { t } from '../lib/i18n.js';
+import { preloadLanguage, t, tr, trf } from '../lib/i18n.js';
 import { makeJob } from '../lib/jobs.js';
 import { handlerFor, scopeFor, CORE_UI_COMMANDS, UNHANDLED_COMMANDS } from '../lib/dispatch.js';
 import { isGroupChat, displayName } from '../lib/cmd_helpers.js';
 import { enforceMessage } from '../lib/enforcement.js';
+import { renderReply } from '../lib/replies.js';
+import { renderEmoji } from '../lib/premium_emoji.js';
 
 const ADMIN_STATUSES = new Set(['creator', 'administrator']);
 
@@ -138,6 +140,13 @@ export default async function handleMessage(message, ctx = {}) {
     return job;
   };
 
+  // Per-chat language (`db.get_lang` upstream) drives every outgoing string.
+  const langRow = db?.get
+    ? await db.get('SELECT value FROM chat_settings WHERE chat_id = ? AND key = ?', [chatId, 'lang'])
+    : null;
+  const lang = langRow?.value || ctx.lang || 'en';
+  await preloadLanguage(lang);
+
   const isSudo = await isSudoUser(db, userId);
   const isAdmin = isSudo || (await resolveIsAdmin(api, message, userId));
 
@@ -161,10 +170,29 @@ export default async function handleMessage(message, ctx = {}) {
     return { ok: true, action: 'ignored_blocked_user', canonical: parsed.canonical };
   }
   if ((await isMaintenance(db)) && !isSudo) {
-    return { ok: true, action: 'ignored_maintenance', canonical: parsed.canonical };
+    const denied = await deny('ignored_maintenance');
+    return { ...denied, ok: true };
   }
+  /** Answer a denied/gated command exactly like upstream (`sudo_only`, `admin_only`, …). */
+  const deny = async (action, extra = {}) => {
+    const text = {
+      command_disabled: tr('disabled_command', lang),
+      ignored_maintenance: tr('maintenance_mode', lang),
+      sudo_only: tr('sudo_only', lang),
+      admin_only: tr('admin_only', lang),
+    }[action];
+    if (text && api?.sendMessage) {
+      try {
+        await api.sendMessage({ chat_id: chatId, text, parse_mode: 'HTML' });
+      } catch {
+        /* ignore delivery errors on refusals */
+      }
+    }
+    return { ok: false, action, canonical: parsed.canonical, ...extra };
+  };
+
   if (isGroupChat(message) && !isAdmin && (await isCommandDisabled(db, chatId, parsed.canonical))) {
-    return { ok: false, action: 'command_disabled', canonical: parsed.canonical };
+    return deny('command_disabled');
   }
 
   const ctxBag = {
@@ -176,6 +204,7 @@ export default async function handleMessage(message, ctx = {}) {
     userId,
     args: parsed.args,
     raw: parsed.raw,
+    lang,
     canonical: parsed.canonical,
     isAdmin,
     isSudo,
@@ -193,7 +222,7 @@ export default async function handleMessage(message, ctx = {}) {
         // `start_1` upstream template, with {0} = bot mention.
         await api.sendMessage({
           chat_id: chatId,
-          text: t('start_caption', { 0: `@${botUsername}` }, { premium }),
+          text: t('start_caption', lang, { 0: `@${botUsername}` }, { premium }),
           parse_mode: 'HTML',
           reply_markup: inGroup ? buildGroupStartPanel({ botUsername }) : buildStartKeyboard({ botUsername }),
         });
@@ -210,11 +239,12 @@ export default async function handleMessage(message, ctx = {}) {
           chat_id: chatId,
           text: t(
             inGroup ? 'help_group_caption' : 'help_private_caption',
-            {},
+            lang,
+            { 0: ctx.supportGroup || 'https://t.me/ChisaSupport' },
             { premium },
           ),
           parse_mode: 'HTML',
-          reply_markup: inGroup ? buildPrivateHelpPanel({ botUsername }) : buildHelpGridKeyboard(0),
+          reply_markup: inGroup ? buildPrivateHelpPanel({ botUsername }) : buildHelpGridKeyboard(0, { lang }),
         });
       }
       return { ok: true, action: 'help_menu', panel: inGroup ? 'group' : 'private' };
@@ -267,9 +297,9 @@ export default async function handleMessage(message, ctx = {}) {
         await api.sendMessage({
           chat_id: chatId,
           // `setting_1` upstream template: {0} = chat title, {1} = chat id.
-          text: t('settings_caption', [title, chatId], { premium }),
+          text: t('settings_caption', lang, [title, chatId], { premium }),
           parse_mode: 'HTML',
-          reply_markup: buildSettingMarkup(),
+          reply_markup: buildSettingMarkup(lang),
         });
       }
       return { ok: true, action: 'settings' };
@@ -280,9 +310,9 @@ export default async function handleMessage(message, ctx = {}) {
       if (api?.sendMessage) {
         await api.sendMessage({
           chat_id: chatId,
-          text: t('language_caption', {}, { premium }),
+          text: t('language_caption', lang, {}, { premium }),
           parse_mode: 'HTML',
-          reply_markup: buildLanguagesKeyboard(),
+          reply_markup: buildLanguagesKeyboard(lang, lang),
         });
       }
       return { ok: true, action: 'lang' };
@@ -295,10 +325,10 @@ export default async function handleMessage(message, ctx = {}) {
   // ── Permission gate (sudo-only / admin-only / public) ──
   const scope = scopeFor(parsed.canonical);
   if (scope === 'sudo' && !isSudo) {
-    return { ok: false, action: 'sudo_only', canonical: parsed.canonical };
+    return deny('sudo_only');
   }
   if (scope === 'admin' && !isAdmin && isGroupChat(message)) {
-    return { ok: false, action: 'admin_only', canonical: parsed.canonical };
+    return deny('admin_only');
   }
 
   const handler = handlerFor(parsed.canonical);
@@ -311,6 +341,43 @@ export default async function handleMessage(message, ctx = {}) {
     };
   }
 
-  const result = await handler(ctxBag);
-  return { canonical: parsed.canonical, scope, ...result };
+  // Count the sends a handler performs itself; only answer when it stayed silent.
+  const sendMethods = new Set(['sendMessage', 'sendPhoto', 'sendVideo', 'sendAudio', 'sendDocument', 'sendAnimation']);
+  const sendState = { count: 0 };
+  const wrappedApi = api && typeof api === 'object'
+    ? new Proxy(api, {
+      get(target, prop, receiver) {
+        const value = Reflect.get(target, prop, receiver);
+        if (typeof value === 'function' && sendMethods.has(String(prop))) {
+          return async (...args) => {
+            sendState.count += 1;
+            return value.apply(target, args);
+          };
+        }
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    })
+    : api;
+  const result = await handler({ ...ctxBag, api: wrappedApi });
+  const reply = sendState.count === 0
+    ? renderReply({
+      canonical: parsed.canonical,
+      result,
+      lang,
+      premium: ctx.premiumEmojis !== false,
+    })
+    : null;
+  if (reply?.text && wrappedApi?.sendMessage) {
+    try {
+      await wrappedApi.sendMessage({
+        chat_id: chatId,
+        text: reply.text,
+        parse_mode: 'HTML',
+        ...(reply.markup ? { reply_markup: reply.markup } : {}),
+      });
+    } catch {
+      /* delivery failures must not turn an acknowledged action into a crash */
+    }
+  }
+  return { canonical: parsed.canonical, scope, ...result, replied: Boolean(reply?.text) };
 }

@@ -1,0 +1,578 @@
+/**
+ * Reply renderer — turns every handler result into the upstream Telegram answer.
+ *
+ * Handlers return structured results; this module maps them onto the exact
+ * `strings/langs/*.yml` templates so a command never finishes silently.
+ * `renderReply()` returns `{ text, markup?, alert? }` or `null` when the
+ * handler already sent its own message.
+ */
+import { tr, trf, tm } from './i18n.js';
+import { escapeHtml } from './premium_emoji.js';
+
+const ON_OFF = (value, lang) => (value ? tr('manage_on', lang) : tr('manage_off', lang));
+
+function userCode(result) {
+  return `<code>${result.user_id ?? result.chat_id ?? 0}</code>`;
+}
+
+function listText(rows, mapRow, empty) {
+  if (!rows || !rows.length) return empty;
+  return rows.map(mapRow).join('\n');
+}
+
+/** Commands handled by the persistent runtime rather than the control plane. */
+const RUNTIME_COMMANDS = {
+  reboot: 'runtime.reboot',
+  restart: 'runtime.restart',
+  update: 'runtime.update',
+  get_log: 'runtime.logs',
+  usage: 'runtime.usage',
+  speedtest: 'runtime.speedtest',
+  autoend: 'runtime.autoend',
+  activevc: 'runtime.active_voice',
+  activevideo: 'runtime.active_video',
+  ac: 'runtime.active_calls',
+  assistant: 'runtime.assistant',
+  assistants: 'runtime.assistants',
+  assistantcheck: 'runtime.assistant_check',
+  assistanthelp: 'runtime.assistant_help',
+};
+
+/** Plain on/off feature toggles (`manage_toggle_set`). */
+const TOGGLE_LABELS = {
+  antiedit: 'Anti-edit',
+  approval: 'Approval',
+  biofree: 'Bio-free',
+  biounfree: 'Bio-unfree',
+  ignoreblue: 'Ignore-blue',
+  joinrequest: 'Join-request',
+  mediadelete: 'Media delete',
+  mediastatus: 'Media status',
+  msgdelete: 'Message delete',
+  msgstatus: 'Message status',
+  nightmode: 'Night mode',
+  nsfw: 'NSFW',
+  nsfwfree: 'NSFW-free',
+  nsfwunfree: 'NSFW-unfree',
+  raid: 'Raid mode',
+  reports: 'Reports',
+  stickers: 'Stickers',
+  strongwarn: 'Strong warns',
+  videomode: 'Video mode',
+};
+
+export function renderReply({ canonical, result, lang = 'en', premium = true } = {}) {
+  if (!result) return null;
+  const r = result;
+
+  // Denials and pre-flight gates.
+  if (r.action === 'sudo_only') return { text: tr('sudo_only', lang) };
+  if (r.action === 'admin_only') return { text: tr('admin_only', lang) };
+  if (r.action === 'command_disabled') return { text: tr('disabled_command', lang) };
+  if (r.action === 'ignored_maintenance') return { text: tr('maintenance_mode', lang) };
+  if (r.action === 'ignored_blacklisted_chat' || r.action === 'ignored_blocked_user') return null;
+  if (r.action === 'pass' || r.action === 'ignored') return null;
+  if (r.action === 'unhandled') return null;
+
+  // Usage errors carry the canonical command name.
+  if (r.error === 'usage') return { text: trf('manage_usage', lang, [`/${canonical}`]) };
+
+  switch (canonical) {
+    // ── Music / playback (jobs handed to the persistent runtime) ──
+    case 'play':
+    case 'playforce':
+    case 'stream':
+    case 'streamforce':
+    case 'cplay':
+    case 'cplayforce':
+    case 'cstream':
+    case 'cstreamforce':
+      return { text: tr('play_1', lang) };
+    case 'pause':
+      return { text: tr('queue_1', lang) };
+    case 'resume':
+    case 'skip':
+    case 'seek':
+    case 'seekback':
+    case 'loop':
+    case 'shuffle':
+    case 'voteskip':
+    case 'stop':
+      return { text: tr('queue_1', lang) };
+    case 'queue': {
+      const total = Number(r.total ?? 0);
+      if (!total) return { text: tr('queue_2', lang) };
+      const header = trf('queued_tracks_title', lang, ['♪', total]);
+      const rows = listText(r.tracks || [], (track, index) => {
+        const title = escapeHtml(String(track.title ?? 'Unknown').slice(0, 60));
+        const dur = track.duration_label ?? track.duration ?? '';
+        return `${index + 1}. <b>${title}</b> <code>${escapeHtml(String(dur))}</code>`;
+      }, '');
+      return { text: `${header}${rows}`, count: total };
+    }
+    case 'playlist': {
+      const total = Number(r.total ?? 0);
+      if (!total) return { text: tr('manage_no_notes', lang) };
+      const rows = listText(r.items || [], (item, index) =>
+        `${index + 1}. <b>${escapeHtml(String(item.title ?? 'Unknown').slice(0, 60))}</b>`, '');
+      return { text: rows };
+    }
+    case 'lyrics':
+    case 'song':
+      return { text: tr('lyrics_2', lang) };
+    case 'radio':
+      return { text: trf('stream_1', lang, [r.station ?? '', '', '0', '']) };
+    case 'persona':
+    case 'ai':
+      return { text: tr('queue_1', lang) };
+    case 'quotly':
+    case 'quote':
+    case 'quote_custom':
+      return { text: tr('queue_1', lang) };
+
+    // ── Moderation ──
+    case 'ban':
+    case 'tban':
+    case 'sban':
+    case 'rban':
+    case 'runban':
+      return {
+        text: r.banned
+          ? trf('manage_banned', lang, [r.user_id ?? '', r.duration_sec ? ` (${r.duration_sec}s)` : ''])
+          : trf('manage_ban_failed', lang, [tr('general_1', lang)]),
+      };
+    case 'kick':
+    case 'rkick':
+      return {
+        text: r.kicked
+          ? trf('manage_kicked', lang, [r.user_id ?? '', r.duration_sec ? ` (${r.duration_sec}s)` : ''])
+          : trf('manage_kick_failed', lang, [tr('general_1', lang)]),
+      };
+    case 'unban':
+      return { text: r.banned === false ? trf('manage_unbanned', lang, [r.user_id ?? '']) : trf('manage_unban_failed', lang, [r.user_id ?? '']) };
+    case 'mute':
+    case 'tmute':
+    case 'vcmute':
+    case 'rmute':
+    case 'runmute':
+      if (canonical === 'vcmute' || canonical === 'vcunmute') {
+        return { text: trf('manage_toggle_set', lang, ['VC mute', ON_OFF(r.vc_muted, lang)]) };
+      }
+      return { text: r.muted === false ? trf('manage_unmuted', lang, [r.user_id ?? '']) : trf('manage_muted', lang, [r.user_id ?? '']) };
+    case 'unmute':
+    case 'vcunmute':
+      return { text: trf('manage_unmuted', lang, [r.user_id ?? '']) };
+    case 'kickme':
+      return { text: trf('manage_kicked', lang, [String(r.user_id ?? ''), '']) };
+    case 'warn':
+    case 'dwarn':
+      return {
+        text: trf('manage_warned', lang, [r.user_id ?? '', r.count ?? 0, r.limit ?? 3, escapeHtml(String(r.reason ?? ''))]),
+      };
+    case 'unwarn':
+      return { text: trf('manage_warns_reset', lang, [r.user_id ?? '']) };
+    case 'warns':
+      return {
+        text: Array.isArray(r.warns) && r.warns.length
+          ? trf('manage_warns_header', lang, [r.user_id ?? '', r.warns.length, r.limit ?? 3])
+          : trf('manage_warns_none', lang, [r.user_id ?? '', r.limit ?? 3]),
+      };
+    case 'resetwarns':
+      return { text: trf('manage_warns_reset', lang, [r.user_id ?? '']) };
+    case 'warnlimit':
+      return { text: trf('manage_warn_limit_set', lang, [r.limit ?? r.value ?? 3]) };
+    case 'purge':
+      return { text: trf('manage_purged', lang, [r.deleted ?? 0]) };
+    case 'pin':
+      return { text: r.pin_failed ? trf('manage_pin_failed', lang, ['']) : trf('manage_pinned', lang, [r.message_id ?? '']) };
+    case 'unpin':
+      return { text: tr('manage_unpinned', lang) };
+    case 'pinned':
+      return { text: r.pinned_message ? tr('manage_pinned_message', lang) : tr('manage_no_pinned', lang) };
+    case 'report':
+      return { text: Number(r.notified ?? 0) ? tr('manage_report_sent', lang) : tr('manage_report_no_admin', lang) };
+    case 'abuse':
+      return { text: trf('manage_abuse_stats', lang, [r.chat_id ?? '', r.limited ?? 0]) };
+    case 'abusestats':
+      return { text: trf('manage_abuse_stats', lang, [r.chat_id ?? '', r.warns ?? 0]) };
+    case 'id':
+      return { text: trf('manage_info_chat_id', lang, [r.chat_id ?? '']) };
+    case 'info': {
+      const user = r.user || {};
+      const lines = [tr('manage_user_label', lang)];
+      if (user.id || r.user_id) lines.push(trf('manage_info_user_id', lang, [user.id ?? r.user_id]));
+      if (user.first_name || user.name) lines.push(trf('manage_info_name', lang, [escapeHtml(String(user.first_name ?? user.name))]));
+      if (user.username) lines.push(trf('manage_info_username', lang, [escapeHtml(String(user.username))]));
+      if (r.chat_id) lines.push(trf('manage_info_chat_id', lang, [r.chat_id]));
+      return { text: lines.join('\n') };
+    }
+
+    // ── Locks ──
+    case 'lock':
+    case 'unlock': {
+      const changed = Array.isArray(r.lock_types) ? r.lock_types : [];
+      if (!changed.length) return { text: tr('manage_no_valid_lock', lang) };
+      const verb = canonical === 'lock' ? 'manage_locked' : 'manage_unlocked';
+      let text = changed.map((type) => trf(verb, lang, [escapeHtml(String(type))])).join('\n');
+      if (Array.isArray(r.unknown) && r.unknown.length) {
+        text += trf('manage_unknown_lock_types', lang, [r.unknown.join(', ')]);
+      }
+      return { text };
+    }
+    case 'locks': {
+      const active = Array.isArray(r.locks) ? r.locks : [];
+      return {
+        text: active.length
+          ? trf('manage_active_locks', lang, [active.join(', ')]) + `\n${tr('manage_no_valid_lock', lang)}`
+          : tr('manage_no_active_locks', lang),
+      };
+    }
+    case 'locktypes': {
+      const types = Array.isArray(r.types) ? r.types : [];
+      return { text: trf('manage_lock_types', lang, [types.length, escapeHtml(types.join(', '))]) };
+    }
+    case 'lockdown':
+      return { text: r.error === 'usage' ? tr('manage_usage_lockdown', lang) : trf('manage_lockdown_status', lang, [ON_OFF(r.enabled, lang)]) };
+
+    // ── Filters / notes / rules ──
+    case 'filter':
+      return {
+        text: r.saved
+          ? trf('manage_filter_saved', lang, [escapeHtml(String(r.keyword ?? ''))])
+          : trf('manage_filter_not_found', lang, [escapeHtml(String(r.keyword ?? ''))]),
+      };
+    case 'stopfilter':
+    case 'unfilter':
+      return { text: trf('manage_filter_deleted', lang, [escapeHtml(String(r.keyword ?? ''))]) };
+    case 'unfilterall':
+      return { text: trf('manage_filters_deleted', lang, [r.cleared ?? 0]) };
+    case 'filters':
+      return { text: Array.isArray(r.filters) && r.filters.length ? listText(r.filters, (f) => `• <code>${escapeHtml(String(f))}</code>`, '') : tr('manage_no_filters', lang) };
+    case 'save':
+      return { text: trf('manage_note_saved', lang, ['', r.name ?? '']) };
+    case 'saved':
+      return { text: r.name ? trf('manage_note_saved', lang, ['', r.name]) : tr('manage_no_notes', lang) };
+    case 'notes':
+      return { text: Array.isArray(r.notes) && r.notes.length ? listText(r.notes, (n) => `• <code>${escapeHtml(String(n))}</code>`, '') : tr('manage_no_notes', lang) };
+    case 'note_clear':
+      return { text: trf('manage_notes_deleted', lang, [r.cleared ?? 0]) };
+    case 'note_get':
+      return { text: String(r.text ?? '') || tr('manage_note_not_found', lang) };
+    case 'rules':
+      return { text: r.rules ? tr('manage_rules_updated', lang) : tr('manage_no_rules', lang) };
+    case 'setrules':
+      return { text: tr('manage_rules_updated', lang) };
+    case 'clearrules':
+      return { text: tr('manage_rules_cleared', lang) };
+
+    // ── Welcome / goodbye ──
+    case 'setwelcome':
+      return {
+        text: r.error === 'usage'
+          ? tr('manage_usage_setwelcome', lang)
+          : trf('manage_welcome_set', lang, ['Welcome', escapeHtml(String(r.value ?? '').slice(0, 200))]),
+      };
+    case 'resetwelcome':
+      return { text: trf('manage_welcome_reset', lang, ['Welcome']) };
+    case 'welcome':
+      return { text: r.error === 'usage' ? tr('manage_usage_setwelcome', lang) : trf('manage_toggle_set', lang, ['Welcome', ON_OFF(r.enabled, lang)]) };
+    case 'setgoodbye':
+      return { text: tr('manage_goodbye_label', lang) };
+    case 'resetgoodbye':
+      return { text: tr('manage_goodbye_label', lang) };
+    case 'goodbye':
+      return { text: trf('manage_toggle_set', lang, ['Goodbye', ON_OFF(r.enabled, lang)]) };
+    case 'welcomemute':
+      return { text: trf('manage_toggle_set', lang, ['Welcome mute', ON_OFF(r.enabled, lang)]) };
+    case 'cleanwelcome':
+    case 'cleangoodbye':
+    case 'cleanblue':
+    case 'cleanservice':
+      return { text: trf('manage_toggle_set', lang, [canonical, ON_OFF(r.enabled, lang)]) };
+
+    // ── Chat metadata ──
+    case 'setgtitle':
+    case 'title':
+      return { text: r.error === 'usage' ? tr('manage_usage_title', lang) : trf('manage_group_title_set', lang, [escapeHtml(String(r.value ?? r.title ?? ''))]) };
+    case 'setdescription':
+      return { text: tr('manage_group_desc_updated', lang) };
+    case 'setgpic':
+      return { text: r.error === 'usage' ? tr('manage_usage_setgpic', lang) : tr('manage_group_photo_updated', lang) };
+    case 'delgpic':
+      return { text: tr('manage_group_photo_removed', lang) };
+    case 'invitelink':
+      return { text: String(r.invite_link ?? '') || tr('manage_invite_link_failed', lang) };
+    case 'setlog':
+      return { text: trf('manage_log_channel_set', lang, [escapeHtml(String(r.value ?? '')), escapeHtml(String(r.value ?? ''))]) };
+    case 'unsetlog':
+      return { text: tr('manage_log_channel_unset', lang) };
+    case 'logchannel':
+    case 'logger':
+      return { text: r.log_channel ? trf('manage_log_channel', lang, [r.log_channel]) : tr('manage_no_log_channel', lang) };
+
+    // ── Promotions ──
+    case 'promote':
+    case 'fullpromote':
+    case 'lowpromote':
+      return {
+        text: r.promoted
+          ? trf('manage_promoted', lang, [r.user_id ?? '', r.full ? 'full rights' : 'admin rights', ''])
+          : trf('manage_promote_failed', lang, [r.user_id ?? '']),
+      };
+    case 'demote':
+      return { text: r.demoted === false ? trf('manage_demote_failed', lang, [r.user_id ?? '']) : trf('manage_demoted', lang, [r.user_id ?? '']) };
+
+    // ── Admin list / staff / bots ──
+    case 'admins':
+    case 'admincache':
+      if (canonical === 'admincache' && r.refreshed) return { text: tr('admin_20', lang) };
+      return {
+        text: Array.isArray(r.admins) && r.admins.length
+          ? listText(r.admins, (a) => `• <code>${a.id ?? a}</code>`, '')
+          : tr('manage_admin_list_failed', lang),
+      };
+    case 'bots':
+      return { text: Array.isArray(r.admins) && r.admins.length ? listText(r.admins, (a) => `• <code>${a.id ?? a}</code>`, '') : tr('manage_no_admin_bots', lang) };
+    case 'staff':
+      return { text: trf('manage_title_admins', lang, [Array.isArray(r.admins) ? r.admins.length : 0]) };
+
+    // ── Sudo user lists ──
+    case 'addsudo':
+      return { text: r.added ? trf('sudo_2', lang, [`<code>${r.user_id}</code>`]) : trf('sudo_1', lang, [`<code>${r.user_id}</code>`]) };
+    case 'delsudo':
+      return { text: r.removed === false ? tr('sudo_3', lang) : tr('sudo_4', lang) };
+    case 'sudolist':
+      return { text: Array.isArray(r.users) && r.users.length ? listText(r.users, (u) => `• <code>${u}</code>`, '') : tr('sudo_7', lang) };
+    case 'authorize':
+      return { text: trf('manage_toggle_set', lang, ['Authorized chat', ON_OFF(r.authorized, lang)]) };
+    case 'unauthorize':
+      return { text: trf('manage_toggle_set', lang, ['Authorized chat', ON_OFF(!r.authorized, lang)]) };
+    case 'authorized':
+      return { text: Array.isArray(r.chats) && r.chats.length ? listText(r.chats, (c) => `• <code>${c}</code>`, '') : tr('manage_none', lang) };
+    case 'blacklistchat':
+    case 'whitelistchat':
+      return { text: trf('manage_toggle_set', lang, ['Chat blacklist', ON_OFF(r.blacklisted, lang)]) };
+    case 'blacklistedchat':
+      return { text: Array.isArray(r.chats) && r.chats.length ? listText(r.chats, (c) => `• <code>${c}</code>`, '') : tr('manage_none', lang) };
+    case 'block':
+      return { text: r.blocked ? trf('manage_toggle_set', lang, ['Blocked user', 'ON']) : trf('manage_toggle_set', lang, ['Blocked user', 'OFF']) };
+    case 'unblock':
+      return { text: trf('manage_toggle_set', lang, ['Blocked user', ON_OFF(!r.blocked, lang)]) };
+    case 'blockedusers':
+      return { text: Array.isArray(r.users) && r.users.length ? listText(r.users, (u) => `• <code>${u}</code>`, '') : tr('manage_none', lang) };
+    case 'gban':
+      return { text: trf('manage_toggle_set', lang, ['Global ban', ON_OFF(true, lang)]) };
+    case 'ungban':
+      return { text: trf('manage_toggle_set', lang, ['Global ban', ON_OFF(false, lang)]) };
+    case 'gbanned':
+      return { text: Array.isArray(r.users) && r.users.length ? listText(r.users, (u) => `• <code>${u}</code>`, '') : tr('manage_none', lang) };
+    case 'gmute':
+      return { text: trf('manage_toggle_set', lang, ['Global mute', ON_OFF(r.applied ?? true, lang)]) };
+    case 'ungmute':
+      return { text: trf('manage_toggle_set', lang, ['Global mute', ON_OFF(false, lang)]) };
+    case 'gmuted':
+      return { text: Array.isArray(r.users) && r.users.length ? listText(r.users, (u) => `• <code>${u}</code>`, '') : tr('manage_none', lang) };
+    case 'ungbanall':
+      return { text: trf('manage_filters_deleted', lang, [r.cleared ?? 0]) };
+    case 'ungmuteall':
+      return { text: trf('manage_filters_deleted', lang, [r.cleared ?? 0]) };
+    case 'globalactions':
+    case 'globalstatus':
+      return { text: trf('manage_list_header', lang, ['Global actions', `${r.gbanned ?? 0} bans · ${r.gmuted ?? 0} mutes`]) };
+    case 'blacklist':
+    case 'addblacklist':
+      return {
+        text: r.saved
+          ? trf('manage_blacklist_added', lang, [1, escapeHtml(String(r.word ?? ''))])
+          : trf('manage_blacklist_removed', lang, [1, escapeHtml(String(r.word ?? ''))]),
+      };
+    case 'unblacklist':
+      return { text: trf('manage_blacklist_removed', lang, [1, escapeHtml(String(r.word ?? ''))]) };
+    case 'addblsticker':
+      return { text: r.already ? tr('manage_blsticker_already', lang) : trf('manage_blsticker_added', lang, [escapeHtml(String(r.file_unique_id ?? ''))]) };
+    case 'unblsticker':
+    case 'rmblsticker':
+      return { text: r.removed ? trf('manage_blsticker_removed', lang, [escapeHtml(String(r.file_unique_id ?? ''))]) : tr('manage_blsticker_not_present', lang) };
+    case 'blsticker':
+      return { text: Array.isArray(r.stickers) && r.stickers.length ? listText(r.stickers, (s) => `• <code>${escapeHtml(String(s))}</code>`, '') : tr('manage_no_blacklist_stickers', lang) };
+    case 'biofree':
+      return { text: trf(r.enabled ? 'manage_biofree_added' : 'manage_biofree_removed', lang, [r.key ?? r.user_id ?? '']) };
+    case 'biounfree':
+      return { text: trf(r.enabled ? 'manage_biofree_removed' : 'manage_biofree_added', lang, [r.key ?? r.user_id ?? '']) };
+    case 'biofreelist':
+    case 'listblue':
+    case 'nsfwlist':
+      return { text: Array.isArray(r.chats) && r.chats.length ? listText(r.chats, (c) => `• <code>${c}</code>`, '') : tr('manage_none', lang) };
+    case 'nsfwfree':
+      return { text: trf(r.enabled ? 'manage_nsfwfree_added' : 'manage_nsfwfree_removed', lang, [r.key ?? r.user_id ?? '']) };
+    case 'nsfwunfree':
+      return { text: trf(r.enabled ? 'manage_nsfwfree_removed' : 'manage_nsfwfree_added', lang, [r.key ?? r.user_id ?? '']) };
+    case 'biolink':
+      return { text: trf('manage_toggle_set', lang, ['Bio link', String(r.bio_link ?? '')]) };
+
+    // ── AFK ──
+    case 'afk':
+      return { text: trf('afk_status_set', lang, [escapeHtml(String(r.reason ?? 'AFK'))]) };
+    case 'on': {
+      const value = String(r.value ?? '');
+      return { text: value ? trf('afk_status_set', lang, [escapeHtml(value)]) : tr('manage_yes_bot', lang) };
+    }
+    case 'off':
+      return { text: trf('afk_status_return', lang, ['', '0m']) };
+
+    // ── Toggles (generic on/off families) ──
+    case 'instantplay':
+      return { text: trf('manage_toggle_set', lang, ['Instant play', ON_OFF(r.enabled, lang)]) };
+    case 'playmode':
+      return { text: trf('manage_mode_set', lang, ['Play mode', String(r.mode ?? '')]) };
+    case 'persona':
+    case 'chatbot':
+      return { text: trf('manage_toggle_set', lang, ['Chatbot', ON_OFF(r.enabled, lang)]) };
+    case 'setautodemote':
+      return { text: trf('manage_toggle_set', lang, ['Auto-demote', ON_OFF(r.enabled, lang)]) };
+    case 'nightmode':
+    case 'rmnight':
+      return { text: trf('manage_toggle_set', lang, ['Night mode', ON_OFF(r.enabled, lang)]) };
+    case 'antiedit':
+    case 'raid':
+    case 'stickers':
+    case 'videomode':
+    case 'strongwarn':
+    case 'reports':
+    case 'approval':
+    case 'nsfw':
+    case 'nsfwfree':
+    case 'nsfwunfree':
+    case 'biofree':
+    case 'biounfree':
+    case 'ignoreblue':
+    case 'unignoreblue':
+    case 'joinrequest':
+    case 'mediadelete':
+    case 'mediastatus':
+    case 'msgdelete':
+    case 'msgstatus':
+      return {
+        text: trf('manage_toggle_set', lang, [TOGGLE_LABELS[canonical] ?? canonical, ON_OFF(r.enabled, lang)]),
+      };
+    case 'setflood':
+    case 'flood':
+    case 'setfloodtimer':
+      return { text: r.error === 'usage' ? tr('manage_usage_setflood', lang) : trf('manage_flood_limit_set', lang, [r.value ?? r.limit ?? 0]) };
+    case 'setdelay':
+    case 'editdelay':
+    case 'mediadelay':
+    case 'setmediadelay':
+    case 'setmsgdelay':
+      return {
+        text: r.error === 'usage'
+          ? tr('manage_usage_setflood', lang)
+          : trf('manage_toggle_set', lang, [canonical, String(r.seconds ?? r.value ?? 0)]),
+      };
+    case 'guard':
+      return { text: r.error === 'usage' ? tr('manage_usage_toggle', lang) : trf('manage_toggle_set', lang, ['Guardian', ON_OFF(r.enabled, lang)]) };
+    case 'permit':
+      return { text: trf('manage_approved', lang, [String(r.user_id ?? '')]) };
+    case 'unpermit':
+      return { text: trf('manage_approved_removed', lang, [1]) };
+    case 'permitlist':
+      return { text: Array.isArray(r.users) && r.users.length ? listText(r.users, (u) => `• <code>${u}</code>`, '') : tr('manage_none', lang) };
+    case 'approve':
+      return { text: trf('manage_approved', lang, [String(r.user_id ?? '')]) };
+    case 'unapprove':
+      return { text: trf('manage_approved_removed', lang, [1]) };
+    case 'approved':
+      return { text: Array.isArray(r.users) && r.users.length ? listText(r.users, (u) => `• <code>${u}</code>`, '') : tr('manage_no_approved', lang) };
+    case 'unapproveall':
+      return { text: trf('manage_approved_removed', lang, [r.cleared ?? 0]) };
+    case 'auth':
+      return { text: trf('manage_toggle_set', lang, ['Authorized user', ON_OFF(true, lang)]) };
+    case 'unauth':
+      return { text: trf('manage_toggle_set', lang, ['Authorized user', ON_OFF(false, lang)]) };
+    case 'authusers':
+      return { text: Array.isArray(r.users) && r.users.length ? listText(r.users, (u) => `• <code>${u}</code>`, '') : tr('manage_none', lang) };
+    case 'tagall':
+    case 'mentionall':
+    case 'admintag':
+      return {
+        text: trf('manage_tagging', lang, [
+          r.max_users ?? 0,
+          r.admins_only ? tr('manage_tagall_note', lang) : '',
+        ]),
+      };
+    case 'canceltag':
+    case 'tagoff':
+      return { text: r.cancelled ? tr('manage_tagging_stopped', lang) : tr('manage_no_tagging_session', lang) };
+    case 'tagstatus':
+      return { text: r.tag ? trf('manage_tagall_note', lang, [r.tag]) : tr('manage_no_tagging_session', lang) };
+    case 'settag':
+      return { text: trf('manage_tagall_note', lang, [escapeHtml(String(r.tag ?? ''))]) };
+    case 'maintenance':
+      return { text: trf('sudo_toggle_set', lang, ['MAINTENANCE', ON_OFF(r.enabled, lang), '']) };
+    case 'broadcast':
+      return {
+        text: trf('manage_list_header', lang, ['Broadcast', `${(r.delivered || []).length} ok · ${(r.failed || []).length} failed`]),
+      };
+    case 'connect':
+      return { text: trf('manage_connected', lang, [escapeHtml(String(r.title ?? r.chat_id ?? '')), r.chat_id ?? '']) };
+    case 'disconnect':
+      return { text: trf('manage_disconnected', lang, [r.chat_id ?? '']) };
+    case 'connection':
+      return {
+        text: r.chat_id
+          ? trf('manage_connection', lang, [escapeHtml(String(r.title ?? '')), r.chat_id])
+          : tr('manage_not_connected', lang),
+      };
+    case 'export':
+      return { text: trf('manage_export_caption', lang, [r.chat_id ?? '', r.settings ?? 0, r.notes ?? 0, r.filters ?? 0, r.locks ?? 0, r.blacklist ?? 0]) };
+    case 'import':
+      return { text: trf('manage_import_done', lang, [r.settings ?? 0, r.notes ?? 0, r.filters ?? 0, r.rules ?? 0, r.locks ?? 0, r.blacklist ?? 0]) };
+    case 'getsticker':
+    case 'getvideo':
+    case 'stickerid':
+    case 'stickerinfo': {
+      const lines = [];
+      if (r.emoji) lines.push(`<b>Emoji:</b> ${escapeHtml(String(r.emoji))}`);
+      if (r.file_unique_id) lines.push(`<b>Unique ID:</b> <code>${escapeHtml(String(r.file_unique_id))}</code>`);
+      if (r.set_name) lines.push(`<b>Pack:</b> ${escapeHtml(String(r.set_name))}`);
+      if (r.is_animated) lines.push('<b>Animated</b>');
+      if (r.is_video) lines.push('<b>Video</b>');
+      return { text: lines.join('\n') || tr('general_2', lang) };
+    }
+    case 'privacy':
+      return { text: String(r.text ?? r.privacy ?? '') || tr('general_2', lang) };
+    case 'get_var':
+      return { text: r.key ? `<b>${escapeHtml(String(r.key))}</b> = <code>${escapeHtml(String(r.value ?? ''))}</code>` : tr('general_2', lang) };
+    case 'set_var':
+      return { text: r.saved ? `<b>${escapeHtml(String(r.key))}</b> = <code>${escapeHtml(String(r.value ?? ''))}</code>` : tr('general_2', lang) };
+    case 'del_var':
+      return { text: trf('manage_toggle_set', lang, [String(r.key ?? ''), 'OFF']) };
+    case 'save':
+    case 'saved':
+      return { text: tr('manage_note_saved', lang) };
+    case 'setsticker':
+      return { text: r.error === 'usage' ? tr('manage_usage_setsticker', lang) : tr('manage_sticker_set_set', lang) };
+    case 'set_video_limit':
+      return { text: r.error === 'usage' ? tr('manage_usage_setflood', lang) : tr('manage_mode_set', lang) };
+    case 'hot':
+      return { text: tr('queue_1', lang) };
+    case 'ping':
+    case 'stats':
+    case 'gstats':
+      return null;
+    default:
+      break;
+  }
+
+  // Commands forwarded to the persistent voice runtime.
+  if (RUNTIME_COMMANDS[canonical]) {
+    return { text: trf('manage_list_header', lang, [canonical.toUpperCase(), RUNTIME_COMMANDS[canonical]]) };
+  }
+
+  // Result carried its own text (ping/stats/privacy style handlers).
+  if (typeof r.text === 'string' && r.text.trim()) return { text: r.text };
+
+  // Every remaining result still gets an acknowledgement, never silence.
+  if (r.ok === false) return { text: tr('general_2', lang) };
+  return { text: trf('manage_toggle_set', lang, [canonical, tr('manage_on', lang)]) };
+}

@@ -6,6 +6,8 @@
  * 6 rows per page, with `help_prev` / `help_next` pagination.
  */
 
+import { tr } from './i18n.js';
+import { emojiId } from './premium_emoji.js';
 import { HELP_TEXTS, HELP_HELPERS, HELP_PLACEHOLDERS, HELP_SPECIAL_BODIES, HELP_EXTRAS } from './help_texts.js';
 import { COMMAND_ALIASES } from './commands.js';
 
@@ -48,12 +50,47 @@ export function toSmallCaps(text) {
 }
 
 /** Short label for a category, mirroring `short_help_label`. */
-export function categoryLabel(category) {
-  const lower = category.toLowerCase();
+/** `short_help_label` — localized `help_cat_<short>` label, else small caps. */
+export function categoryLabel(category, lang = 'en') {
+  const lower = String(category).toLowerCase();
   const short = SHORT_LABEL_ALIAS[lower] || lower;
   const key = `help_cat_${short.replace(/-/g, '_')}`;
-  const label = HELP_TEXTS[key];
-  return label ?? toSmallCaps(short);
+  const label = tr(key, lang);
+  if (label && label !== key) return label;
+  return HELP_TEXTS[key] ?? toSmallCaps(short);
+}
+
+/** `help_emoji_key` — premium icon per help cell. */
+const HELP_EMOJI_KEYS = {
+  admin: 'HEADPHONES',
+  auth: 'KEY_ACCESS',
+  active: 'BROADCAST_LIVE',
+  play: 'PLAY',
+  'g-cast': 'MEGAPHONE',
+  bot: 'BOT',
+  'p-list': 'QUEUE_LIST',
+  'b-list': 'LOGOUT_EXIT',
+  dev: 'TERMINAL_DEV',
+  admins: 'CROWN',
+  afk: 'CLOCK_DURATION',
+  bans: 'BAN_BLOCK',
+  blacklists: 'FOLDER',
+  'group tools': 'SLIDERS_EQ',
+  locks: 'LOCK',
+  muting: 'VOLUME_MUTE',
+  'notes & filters': 'NOTES',
+  purge: 'TRASH_DELETE',
+  security: 'SHIELD_CHECK',
+  warns: 'WARNING',
+  welcome: 'USERS_GROUP',
+  guardian: 'TIMER_COOLDOWN',
+  stickers: 'STICKER',
+  quotly: 'IMAGE_PHOTO',
+  'global actions': 'GLOBE_LANG',
+};
+
+export function helpEmojiKey(label) {
+  return HELP_EMOJI_KEYS[String(label).toLowerCase()] ?? 'CHAT_BUBBLE';
 }
 
 /** Every alias for a command group, rendered like `cmd("X_COMMAND")`. */
@@ -162,21 +199,23 @@ export function helpBodyWithExtras(category) {
 }
 
 /** Build one page of the help keyboard (rows of cells, 4 columns). */
-export function helpKeyboardRows(page = 0, { close = true } = {}) {
+export function helpKeyboardRows(page = 0, { close = true, lang = 'en' } = {}) {
   const cells = [];
   for (const key of MUSIC_HELPER_KEYS) {
     const safeKey = key.replace(/,/g, '%44');
     cells.push({
-      text: categoryLabel(key),
+      text: categoryLabel(key, lang),
       callback_data: `help_helper(${safeKey},${page},${close ? 1 : 0})`,
       style: 'success',
+      icon_custom_emoji_id: emojiId(helpEmojiKey(key)) || undefined,
     });
   }
   for (const name of MANAGEMENT_MODULE_NAMES) {
     cells.push({
-      text: categoryLabel(name),
+      text: categoryLabel(name, lang),
       callback_data: `help_module(${name.toLowerCase()},${page},${close ? 1 : 0})`,
       style: 'success',
+      icon_custom_emoji_id: emojiId(helpEmojiKey(name)) || undefined,
     });
   }
 
@@ -189,17 +228,36 @@ export function helpKeyboardRows(page = 0, { close = true } = {}) {
   const start = safePage * HELP_ROWS_PER_PAGE;
   const pageRows = allRows.slice(start, start + HELP_ROWS_PER_PAGE);
 
+  // `ᴘʀᴇᴠ` / Close|Back / `ɴᴇxᴛ`, exactly `paginate_help_keyboard`.
   const nav = [];
   if (safePage > 0) {
-    nav.push({ text: 'Prev', callback_data: `help_prev(${safePage - 1},${close ? 1 : 0})`, style: 'primary' });
+    nav.push({
+      text: tr('help_prev_btn', lang),
+      callback_data: `help_prev(${safePage - 1},${close ? 1 : 0})`,
+      style: 'primary',
+      icon_custom_emoji_id: emojiId('LEFT_CHEVRON') || undefined,
+    });
   }
-  nav.push(
-    close
-      ? { text: 'Close', callback_data: 'close', style: 'danger' }
-      : { text: 'Back', callback_data: 'settingsback_helper', style: 'primary' },
-  );
+  nav.push(close
+    ? {
+      text: tr('CLOSE_BUTTON', lang),
+      callback_data: 'close',
+      style: 'danger',
+      icon_custom_emoji_id: emojiId('CLOSE') || undefined,
+    }
+    : {
+      text: tr('BACK_BUTTON', lang),
+      callback_data: 'settingsback_helper',
+      style: 'primary',
+      icon_custom_emoji_id: emojiId('BACK_ARROW') || undefined,
+    });
   if (safePage + 1 < maxPages) {
-    nav.push({ text: 'Next', callback_data: `help_next(${safePage + 1},${close ? 1 : 0})`, style: 'primary' });
+    nav.push({
+      text: tr('help_next_btn', lang),
+      callback_data: `help_next(${safePage + 1},${close ? 1 : 0})`,
+      style: 'primary',
+      icon_custom_emoji_id: emojiId('RIGHT_CHEVRON') || undefined,
+    });
   }
   pageRows.push(nav);
 

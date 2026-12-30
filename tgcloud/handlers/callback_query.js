@@ -12,6 +12,7 @@ import {
   buildStatsButtons,
   buildBackStatsButtons,
   buildLanguagesKeyboard,
+  buildAutoplayMarkup,
 } from '../lib/ui.js';
 import { setChatSetting } from '../lib/moderation.js';
 import {
@@ -26,7 +27,7 @@ import {
 } from '../lib/ui.js';
 import { makeJob } from '../lib/jobs.js';
 import { addTrackToPlaylist, listPlaylists } from '../lib/playlists.js';
-import { t } from '../lib/i18n.js';
+import { preloadLanguage, t, tr, trf } from '../lib/i18n.js';
 
 const AUDIO_QUALITIES = new Set(['LOW', 'MEDIUM', 'HIGH', 'STUDIO']);
 const VIDEO_QUALITIES = new Set(['SD_360p', 'SD_480p', 'HD_720p', 'FHD_1080p', 'QHD_2K', 'UHD_4K']);
@@ -65,6 +66,23 @@ export default async function handleCallbackQuery(query, ctx = {}) {
     }
   };
 
+  // Chat language drives every label below (`db.get_lang` upstream).
+  const lang = (await getSetting(db, chatId, 'lang', 'en')) || 'en';
+  await preloadLanguage(lang);
+  const isPrivate = Boolean(query.message?.chat?.type === 'private'
+    || !query.message?.chat?.title);
+  const isAdmin = Boolean(ctx.isAdmin || ctx.isSudo);
+  const canModerate = async () => {
+    if (isPrivate || isAdmin) return true;
+    if (!api?.getChatMember) return false;
+    try {
+      const member = await api.getChatMember({ chat_id: chatId, user_id: query.from?.id });
+      return ['creator', 'administrator'].includes(member?.status);
+    } catch {
+      return false;
+    }
+  };
+
   // --- Navigation & Help ---
   if (data === 'help_menu') {
     await editMarkup(buildHelpGridKeyboard(0));
@@ -81,7 +99,7 @@ export default async function handleCallbackQuery(query, ctx = {}) {
     return { ok: true, action: 'settings_back_helper' };
   }
   if (data === 'settings_helper') {
-    await editMarkup(buildSettingMarkup());
+    await editMarkup(buildSettingMarkup(lang));
     await answer();
     return { ok: true, action: 'settings_helper' };
   }
@@ -137,7 +155,13 @@ export default async function handleCallbackQuery(query, ctx = {}) {
     return { ok: true, action: 'settings_back' };
   }
   if (data === 'settingsback_helper') {
-    await editMarkup(buildSettingMarkup());
+    // Private chats return to the `/start` panel; groups return to settings —
+    // exactly `tools/mod.rs:settingsback_helper`.
+    if (isPrivate) {
+      await editMarkup(buildStartKeyboard({ botUsername }));
+    } else {
+      await editMarkup(buildSettingMarkup(lang));
+    }
     await answer();
     return { ok: true, action: 'settingsback_helper' };
   }
@@ -150,49 +174,67 @@ export default async function handleCallbackQuery(query, ctx = {}) {
   }
 
   // --- Settings Submenus (exact src/utils/inline.rs callbacks) ---
+  // Every settings toggle needs admin rights in groups (`settings_change` gate).
+  const SETTINGS_CHANGE = new Set([
+    'AUTH', 'MODECHANGE', 'CHANNELMODECHANGE', 'PLAYTYPECHANGE', 'CLEANMODE',
+    'COMMANDELMODE', 'INSTANTPLAYCHANGE', 'LOW', 'MEDIUM', 'HIGH', 'STUDIO',
+    'SD_360p', 'SD_480p', 'HD_720p', 'FHD_1080p', 'QHD_2K', 'UHD_4K',
+  ]);
+  if ((SETTINGS_CHANGE.has(data) || data.startsWith('languages:')) && !(await canModerate())) {
+    await answer(tr('settings_admin_only', lang), true);
+    return { ok: false, action: data, error: 'admin_only' };
+  }
+
   if (data === 'AQ') {
     const current = await getSetting(db, chatId, 'audio_quality', 'HIGH');
-    await editMarkup(buildAudioQualityMarkup(current));
+    await editMarkup(buildAudioQualityMarkup(current, lang));
     await answer();
     return { ok: true, action: 'AQ', current };
   }
   if (AUDIO_QUALITIES.has(data)) {
     await setChatSetting(db, chatId, 'audio_quality', data);
-    await editMarkup(buildAudioQualityMarkup(data));
-    await answer(`Audio quality: ${data}`);
+    await editMarkup(buildAudioQualityMarkup(data, lang));
+    await answer(trf('audio_quality_set', lang, [data]));
     return { ok: true, action: 'set_audio_quality', value: data };
   }
   if (data === 'VQ') {
     const current = await getSetting(db, chatId, 'video_quality', 'HD_720p');
-    await editMarkup(buildVideoQualityMarkup(current));
+    await editMarkup(buildVideoQualityMarkup(current, lang));
     await answer();
     return { ok: true, action: 'VQ', current };
   }
   if (VIDEO_QUALITIES.has(data)) {
     await setChatSetting(db, chatId, 'video_quality', data);
-    await editMarkup(buildVideoQualityMarkup(data));
-    await answer(`Video quality: ${data}`);
+    await editMarkup(buildVideoQualityMarkup(data, lang));
+    await answer(trf('video_quality_set', lang, [data]));
     return { ok: true, action: 'set_video_quality', value: data };
   }
   if (data === 'AU') {
-    const everyone = (await getSetting(db, chatId, 'playtype_everyone', '1')) === '1';
-    await editMarkup(buildAuthUsersMarkup(everyone));
+    const everyone = (await getSetting(db, chatId, 'group_auth', '0')) === '1';
+    await editMarkup(buildAuthUsersMarkup(everyone, lang));
     await answer();
     return { ok: true, action: 'AU', everyone };
   }
   if (data === 'AUTH') {
-    const current = (await getSetting(db, chatId, 'playtype_everyone', '1')) === '1';
+    const current = (await getSetting(db, chatId, 'group_auth', '0')) === '1';
     const next = !current;
-    await setChatSetting(db, chatId, 'playtype_everyone', next ? '1' : '0');
-    await editMarkup(buildAuthUsersMarkup(next));
-    await answer(next ? 'Auth: Everyone' : 'Auth: Admins Only');
+    await setChatSetting(db, chatId, 'group_auth', next ? '1' : '0');
+    await editMarkup(buildAuthUsersMarkup(next, lang));
+    await answer();
     return { ok: true, action: 'AUTH', everyone: next };
+  }
+  if (data === 'AUTHLIST') {
+    const rows = db?.all
+      ? await db.all("SELECT key FROM chat_settings WHERE chat_id = ? AND key LIKE 'auth_user:%'", [chatId])
+      : [];
+    await answer(trf('auth_users_count', lang, [rows.length]), true);
+    return { ok: true, action: 'AUTHLIST', count: rows.length };
   }
   if (data === 'PM') {
     const direct = (await getSetting(db, chatId, 'playmode_direct', '1')) === '1';
     const groupAuth = (await getSetting(db, chatId, 'group_auth', '0')) === '1';
     const playtypeEveryone = (await getSetting(db, chatId, 'playtype_everyone', '1')) === '1';
-    await editMarkup(buildPlaymodeUsersMarkup({ direct, groupAuth, playtypeEveryone }));
+    await editMarkup(buildPlaymodeUsersMarkup({ direct, groupAuth, playtypeEveryone, lang }));
     await answer();
     return { ok: true, action: 'PM' };
   }
@@ -208,14 +250,14 @@ export default async function handleCallbackQuery(query, ctx = {}) {
     const direct = (await getSetting(db, chatId, 'playmode_direct', '1')) === '1';
     const groupAuth = (await getSetting(db, chatId, 'group_auth', '0')) === '1';
     const playtypeEveryone = (await getSetting(db, chatId, 'playtype_everyone', '1')) === '1';
-    await editMarkup(buildPlaymodeUsersMarkup({ direct, groupAuth, playtypeEveryone }));
+    await editMarkup(buildPlaymodeUsersMarkup({ direct, groupAuth, playtypeEveryone, lang }));
     await answer();
     return { ok: true, action: data, value: next };
   }
   if (data === 'CM') {
     const cleanmode = (await getSetting(db, chatId, 'cleanmode', '0')) === '1';
     const commanddelete = (await getSetting(db, chatId, 'commanddelete', '0')) === '1';
-    await editMarkup(buildCleanmodeSettingsMarkup({ cleanmode, commanddelete }));
+    await editMarkup(buildCleanmodeSettingsMarkup({ cleanmode, commanddelete, lang }));
     await answer();
     return { ok: true, action: 'CM' };
   }
@@ -225,44 +267,95 @@ export default async function handleCallbackQuery(query, ctx = {}) {
     await setChatSetting(db, chatId, key, next ? '1' : '0');
     const cleanmode = (await getSetting(db, chatId, 'cleanmode', '0')) === '1';
     const commanddelete = (await getSetting(db, chatId, 'commanddelete', '0')) === '1';
-    await editMarkup(buildCleanmodeSettingsMarkup({ cleanmode, commanddelete }));
+    await editMarkup(buildCleanmodeSettingsMarkup({ cleanmode, commanddelete, lang }));
     await answer();
     return { ok: true, action: data, value: next };
   }
   if (data === 'IP') {
     const enabled = (await getSetting(db, chatId, 'instant_play', '1')) === '1';
-    await editMarkup(buildInstantplayMarkup(enabled));
+    await editMarkup(buildInstantplayMarkup(enabled, lang));
     await answer();
     return { ok: true, action: 'IP', enabled };
   }
   if (data === 'INSTANTPLAYCHANGE') {
     const next = (await getSetting(db, chatId, 'instant_play', '1')) !== '1';
     await setChatSetting(db, chatId, 'instant_play', next ? '1' : '0');
-    await editMarkup(buildInstantplayMarkup(next));
-    await answer(next ? 'Instant Play: Enabled' : 'Instant Play: Disabled');
+    await editMarkup(buildInstantplayMarkup(next, lang));
+    await answer();
     return { ok: true, action: 'INSTANTPLAYCHANGE', enabled: next };
+  }
+  // "What is this?" alert buttons — mirrors the `*ANSWER` callback family.
+  if (data === 'SEARCHANSWER' || data === 'AUTHANSWER' || data === 'PLAYTYPEANSWER'
+    || data === 'CMANSWER' || data === 'COMMANDANSWER' || data === 'INSTANTPLAYANSWER') {
+    const keyMap = {
+      SEARCHANSWER: 'setting_3',
+      AUTHANSWER: 'setting_4',
+      PLAYTYPEANSWER: 'setting_11',
+      CMANSWER: 'cleanmode_help',
+      COMMANDANSWER: 'setting_14',
+      INSTANTPLAYANSWER: 'instantplay_help',
+    };
+    await answer(tr(keyMap[data], lang), true);
+    return { ok: true, action: data };
   }
   if (data.startsWith('AutoplayToggle|')) {
     const targetChatId = Number(data.slice('AutoplayToggle|'.length));
     const current = (await getSetting(db, targetChatId, 'autoplay', '1')) === '1';
     const next = !current;
     await setChatSetting(db, targetChatId, 'autoplay', next ? '1' : '0');
-    await answer(next ? 'Autoplay enabled' : 'Autoplay disabled');
+    await editMarkup(buildAutoplayMarkup(targetChatId, next, lang));
+    await answer();
     return { ok: true, action: 'AutoplayToggle', chat_id: targetChatId, enabled: next };
   }
 
   // --- Language selector (exact src/utils/inline.rs callbacks) ---
   if (data === 'LG' || data === 'lang_menu') {
-    const current = await getSetting(db, chatId, 'lang', 'en');
-    await editMarkup(buildLanguagesKeyboard(current));
+    const current = (await getSetting(db, chatId, 'lang', 'en')) || 'en';
+    await preloadLanguage(current);
+    if (api?.editMessageText) {
+      await api.editMessageText({
+        chat_id: chatId,
+        message_id: messageId,
+        text: t('lang_1', current),
+        parse_mode: 'HTML',
+        reply_markup: buildLanguagesKeyboard(current, current),
+      });
+    } else {
+      await editMarkup(buildLanguagesKeyboard(current, current));
+    }
     await answer();
     return { ok: true, action: 'LG', current };
   }
   if (data.startsWith('languages:')) {
-    const code = data.slice('languages:'.length);
-    await setChatSetting(db, chatId, 'lang', code);
-    await editMarkup(buildLanguagesKeyboard(code));
-    await answer(`Language: ${code}`);
+    const code = data.slice('languages:'.length).toLowerCase();
+    const { hasLocale } = await import('../lib/i18n.js');
+    if (!hasLocale(code)) {
+      await answer(tr('lang_invalid', lang), true);
+      return { ok: false, action: 'set_lang', error: 'lang_invalid', code };
+    }
+    if (code === lang) {
+      await answer(tr('lang_same', lang), true);
+      return { ok: true, action: 'set_lang', code, unchanged: true };
+    }
+    try {
+      await setChatSetting(db, chatId, 'lang', code);
+    } catch {
+      await answer(tr('lang_save_failed', lang), true);
+      return { ok: false, action: 'set_lang', error: 'lang_save_failed', code };
+    }
+    await preloadLanguage(code);
+    await answer(tr('lang_2', code), true);
+    if (api?.editMessageText) {
+      await api.editMessageText({
+        chat_id: chatId,
+        message_id: messageId,
+        text: t('lang_1', code),
+        parse_mode: 'HTML',
+        reply_markup: buildLanguagesKeyboard(code, code),
+      });
+    } else {
+      await editMarkup(buildLanguagesKeyboard(code, code));
+    }
     return { ok: true, action: 'set_lang', code };
   }
 
