@@ -6,7 +6,7 @@ Every feature from `Beasgohan-code/Multi-MusicBot` (`b12a894`, branch `arena/2a8
 
 Status Legend: **Working** | **Partially working** | **Broken** | **Missing** | **Unverified**
 
-Evidence for every row below comes from `node --test tests/*.test.mjs` (70 tests) on real `node:sqlite`, plus `node scripts/audit_replies.mjs` (502 dispatches, 0 silent). Anything that needs a live bot token, a live voice chat or FFmpeg is labelled **Unverified** — it has never been run against Telegram from this sandbox.
+Evidence for every row below comes from `node --test tests/*.test.mjs` (72 tests) on real `node:sqlite`, plus `node scripts/audit_replies.mjs` (502 dispatches, 0 silent). Anything that needs a live bot token, a live voice chat or FFmpeg is labelled **Unverified** — it has never been run against Telegram from this sandbox.
 
 ## 1. Command surface
 
@@ -52,7 +52,7 @@ Per-command tables (scope + aliases + handler) live in `docs/COMMAND_INVENTORY.m
 | Moderation | `raid`, `joinrequest`, `welcomemute`, `cleanservice` | `src/plugins/manage/mod.rs` | **Working** (raid decline, join-request Approve/Dismiss cards, welcome-mute + `verify:` unmute) | `lib/cmd_settings.js` + `handlers/chat_join_request.js` + `handlers/callback_query.js` |
 | Greetings | `welcome`, `setwelcome`, `resetwelcome`, `cleanwelcome`, `goodbye`, `setgoodbye`, `resetgoodbye`, `cleangoodbye` | `src/plugins/manage/mod.rs` | **Working** (`format_member_template` slots, clean-mode deletion, `chat_member` ignores bots; media greetings need the media worker) | `lib/cmd_settings.js` + `handlers/chat_member.js` |
 | Rules & Logs | `rules`/`setrules`/`clearrules`, `setlog`/`unsetlog`/`logchannel`/`logger` | `src/plugins/manage/mod.rs` | **Working** | `lib/cmd_settings.js` |
-| Filters & Notes | `filter`/`filters`/`unfilter`/`delfilter`/`unfilterall`/`stopfilter`, `notes`/`get`/`clear`/`save`/`saved`/`export`/`import` | `src/utils/saved_filters.rs` | **Working** (markup rendering still pending) | `lib/content.js` + `lib/cmd_settings.js` |
+| Filters & Notes | `filter`/`filters`/`unfilter`/`delfilter`/`unfilterall`/`stopfilter`, `notes`/`get`/`clear`/`save`/`saved`/`export`/`import` | `src/utils/saved_filters.rs` | **Working** (message-copy filters via `copyMessage` with URL-only keyboards, `/unfilterall` requester-bound snapshot confirmation, plain-text legacy filters) | `lib/content.js` + `lib/cmd_settings.js` + `handlers/callback_query.js` |
 | Guardian | `guard`/`setdelay`/`editdelay`/`mediadelay`/`permit`/`unpermit`/`permitlist` | `src/plugins/guardian.rs` | **Working** (group-only, owner or both Ban+Add-admin rights, 60s–6h bounds, permit exclusion, `$setOnInsert`-style non-extending deadlines, exact Guardian card texts) | `lib/cmd_guardian_extra.js` + `handlers/edited_message.js` + `tasks/guardian_sweep.js` |
 | AFK | `afk`, `.afk`, `brb`, `off`, `on` | `src/utils/afk.rs` | **Working** | `lib/cmd_guardian_extra.js` + `afk_state` |
 | Tagging | `tagall`/`all`/`@all`/`mentionall`/`admintag`/`tagoff`/`tagstatus`/`settag`/`canceltag` | `src/utils/tag_sessions.rs` | **Working** (50-user cap per batch) | `lib/cmd_settings.js` |
@@ -71,7 +71,7 @@ Per-command tables (scope + aliases + handler) live in `docs/COMMAND_INVENTORY.m
 | Concern | Legacy Rust bot | ChisaTSL |
 | --- | --- | --- |
 | Process lifetime | Always-on Tokio process | Ephemeral V8 isolates per update |
-| Storage | MongoDB (`queen`, 43 collections) | Built-in SQLite (`tgcloud/schema.js`, 31 tables) |
+| Storage | MongoDB (`queen`, 43 collections) | Built-in SQLite (`tgcloud/schema.js`, 36 tables) |
 | Voice chat | In-process `tgcalls` userbot | Signed jobs to a persistent runtime (`2026-v1` HMAC contract) |
 | Timers | `tokio::spawn` intervals | `tasks/guardian_sweep.js` + `tasks/runtime_dispatch.js` |
 | Restart/update | `std::process::exit` | Handed to the runtime — impossible inside an isolate |

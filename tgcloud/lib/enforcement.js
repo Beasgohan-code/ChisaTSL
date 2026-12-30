@@ -4,6 +4,7 @@
  */
 
 import { enqueueGuardianJob, getGuardianSettings, guardianPermitted } from './moderation.js';
+import { decodeFilterCopy } from './content.js';
 
 const URL_PATTERN = /(https?:\/\/|www\.|t\.me\/|telegram\.me\/)\S+/i;
 
@@ -130,16 +131,37 @@ export async function enforceMessage(api, db, message, { isAdminOverride = null,
     return { action: 'deleted', reason: 'lock', lock_type: violation.violated };
   }
 
-  // 4. Saved filters respond
+  // 4. Saved filters respond (`saved_filters::send`)
   const filter = await matchFilter(db, chatId, message.text || message.caption);
   if (filter) {
+    const copy = decodeFilterCopy(filter.content);
+    if (copy) {
+      // A saved message copy keeps media/entities/custom emoji and its URL
+      // buttons; `copyMessage` is the only faithful way to replay it.
+      if (copy.chat !== chatId) {
+        return { action: 'filter_failed', keyword: filter.keyword, error: 'source_scope_mismatch' };
+      }
+      try {
+        await api?.copyMessage?.({
+          chat_id: chatId,
+          from_chat_id: copy.chat,
+          message_id: copy.message,
+          reply_to_message_id: message.message_id,
+          ...(copy.keyboard ? { reply_markup: copy.keyboard } : {}),
+        });
+      } catch {
+        return { action: 'filter_failed', keyword: filter.keyword, error: 'copy_unconfirmed' };
+      }
+      return { action: 'filter_reply', keyword: filter.keyword, kind: 'copy' };
+    }
+    // Legacy text filters keep plain-text semantics — stored HTML is never
+    // reinterpreted (`send_message(..., html=false)` upstream).
     await api?.sendMessage?.({
       chat_id: chatId,
       text: filter.content || filter.keyword,
-      parse_mode: 'HTML',
       reply_to_message_id: message.message_id,
     });
-    return { action: 'filter_reply', keyword: filter.keyword };
+    return { action: 'filter_reply', keyword: filter.keyword, kind: 'text' };
   }
 
   // 5. Guardian delayed deletion for ordinary member messages

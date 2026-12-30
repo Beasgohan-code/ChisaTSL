@@ -15,21 +15,21 @@ Extracted from `src/core/database/mod.rs`:
 
 1. **Fire-and-forget writes**: `Database::persist()` updates in-memory `DashMap` immediately and spawns an async MongoDB upsert; failures only log warnings.
 2. **Duplicate legacy collections**: Both `filters`/`mgmt_filters` and `notes`/`mgmt_notes` coexist.
-3. **Process-local state**: Antiflood counters, AFK timers, tag-all sessions, and confirmation tokens are not persisted across restarts.
+3. **Process-local state**: Antiflood counters, AFK timers and tag-all sessions are not persisted across restarts. Destructive confirmations *are* persisted (`confirmations`, `filter_clear_requests`) because each Telegram update may land in a fresh isolate.
 4. **Telegram Serverless Built-in SQLite**: Telegram Serverless (`tgcloud/schema.js`) provides a zero-config, low-latency SQLite database sitting right next to the Bot API inside the V8 isolate.
 
 ## 3. Target Data Architecture
 
 In **Telegram Serverless (`tgcloud/schema.js`)**, we consolidate the 43 MongoDB collections into normalized, indexed SQLite tables:
 
-**Implemented: 35 tables in `tgcloud/schema.js`** (verified by `tests/command_parity.test.mjs`):
+**Implemented: 36 tables in `tgcloud/schema.js`** (verified by `tests/command_parity.test.mjs`):
 
 - Identity & chats: `users`, `chats`, `chat_settings`
 - Playback: `playback_sessions`, `queues`, `playlists`, `user_playlists`, `playlist_tracks`, `dj_roles`
 - Dispatch: `jobs`, `runtime_registry`, `processed_updates`
 - Guardian: `guardian_settings`, `guardian_permits`, `guardian_jobs`
 - Moderation: `chat_locks`, `chat_warns`, `chat_blacklist_words`, `chat_blacklist_stickers`, `approved_users`, `disabled_commands`
-- Content: `filters`, `notes`, `afk_state`
+- Content: `filters`, `notes`, `filter_clear_requests`, `afk_state`
 - Owner / sudo: `sudo_users`, `sudo_vars`, `blacklisted_chats`, `blocked_users`, `authorized_chats`, `connected_chats`
 - Global: `global_policies`, `global_bans`, `global_mutes`, `confirmations`
 - Assistants: `assistant_assignments`

@@ -264,7 +264,32 @@ to enable unless the bot holds **Invite users** (proved via `getChatMember` when
 runtime supplies `botId`), and only then persists `raid`. `/joinrequest` stays a plain
 `manage_toggle_set`. Both are admin-scoped.
 
-## 13. Command replies
+## 13. Saved filters and confirmation cards
+
+`lib/content.js` ports `src/utils/saved_filters.rs`:
+
+- **Message-copy filters.** `/filter <keyword>` with a *reply* (and no explicit text)
+  stores `\u001eCHISA_FILTER_COPY_V1:{chat,message,keyboard}` instead of text. Capture
+  refuses cross-chat sources ("Save source must be in the target group…"), protected
+  content, non-inline keyboards and any button without an `https://`/`http://`/`tg://`
+  URL — callback/payment/login buttons are never replayed. Matching the trigger sends
+  `copyMessage(from_chat_id, message_id, reply_to_message_id, reply_markup)`, so media,
+  entities and custom emoji survive; a scope mismatch fails closed.
+- **Legacy text filters** are sent as plain text (`parse_mode` omitted), so stored HTML
+  is never reinterpreted — exactly the upstream `html=false` path.
+- **`/unfilterall`** no longer deletes blindly: it snapshots the chat's filters into
+  `filter_clear_requests`, replies `Delete up to <b>N</b> filters from the selected
+  group? Only this snapshot is eligible. Confirmation expires in 2 minutes.` with
+  `filterclear:<token>` (danger, `Delete saved filters`) and `filtercancel:<token>`
+  (primary, `Cancel`) buttons. The token is single-use, requester-bound, chat-bound,
+  bound to the sent card message and expires after 120s; confirmation re-checks
+  moderator rights, deletes only rows whose `keyword`+`content` still match the
+  snapshot and answers `Deleted N matching filters. New or changed filter contents
+  were retained.` / `Cancelled. No filters deleted.` / `Deletion not fully confirmed…`.
+- Errors answer the upstream literals (`Only URL buttons can be saved…`,
+  `Expired or not your confirmation.`, `Current group moderator permission required.`).
+
+## 14. Command replies
 
 `tgcloud/lib/replies.js` renders an answer for **every** command result:
 
@@ -278,7 +303,7 @@ runtime supplies `botId`), and only then persists `raid`. `/joinrequest` stays a
 - handlers that already send (e.g. `ping`, `stats`, `/settings`, moderation `say()`)
   are left untouched — the renderer only fires when a handler stayed silent.
 
-## 14. Activity cards (log channel)
+## 15. Activity cards (log channel)
 
 `logger.js` ports `event_card` variants verbatim: `#New_Start`/`#New_User`
 (`identity_card`), `#New_Group`, `#Bot_Added`/`#Bot_Removed`, `🎧 #Playing ·
@@ -289,7 +314,7 @@ Transport accepted`, `#Playback_Not_Accepted`, `#Voice_Released`, `#Voice_Action
 `split_once(' ')`-style stripped exactly like upstream `activity_card`, and
 `safe_label` drops link/secret-like text.
 
-## 15. Callback namespace (all dispatched)
+## 16. Callback namespace (all dispatched)
 
 - Help: `help_menu`, `settings_back_helper`, `help_prev(<p>,<c>)`,
   `help_next(<p>,<c>)`, `help_helper(<Key>,<p>,<c>)`, `help_module(<name>,<p>,<c>)`
@@ -310,6 +335,7 @@ Transport accepted`, `#Playback_Not_Accepted`, `#Voice_Released`, `#Voice_Action
   `bot_stats_sudo`
 - Member events: `verify:<uid>` (`mgmt:wverify:<uid>`), `joinreq:approve:<uid>`,
   `joinreq:dismiss:<uid>` (`mgmt:jr:ok:<uid>`, `mgmt:jr:no:<uid>`)
+- Saved filters: `filterclear:<token>`, `filtercancel:<token>`
 
 `tests/callback_ui.test.mjs` iterates every `callback_data` emitted by every
 builder in `tgcloud/lib/ui.js` and asserts `callback_query.js` handles it — a new

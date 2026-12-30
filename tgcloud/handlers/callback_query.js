@@ -27,6 +27,11 @@ import {
 } from '../lib/ui.js';
 import { makeJob } from '../lib/jobs.js';
 import { addTrackToPlaylist, listPlaylists } from '../lib/playlists.js';
+import {
+  loadFilterClearRequest,
+  deleteFilterSnapshot,
+  dropFilterClearRequest,
+} from '../lib/content.js';
 import { preloadLanguage, t, tr, trf } from '../lib/i18n.js';
 import { fmtSecs, pbtn } from '../lib/panels.js';
 import { escapeHtml, pe } from '../lib/premium_emoji.js';
@@ -187,6 +192,48 @@ export default async function handleCallbackQuery(query, ctx = {}) {
       await answer(trf('failed_error', lang, [String(err?.message ?? err)]), true);
       return { ok: false, action: 'joinreq', error: 'request_failed' };
     }
+  }
+
+  // --- Saved-filter bulk deletion confirmation (`filterclear:` / `filtercancel:`) ---
+  if (data.startsWith('filterclear:') || data.startsWith('filtercancel:')) {
+    const cancelling = data.startsWith('filtercancel:');
+    const token = data.slice(cancelling ? 'filtercancel:'.length : 'filterclear:'.length);
+    const pending = await loadFilterClearRequest(db, token, {
+      userId: query.from?.id,
+      chatId,
+      messageId,
+    });
+    if (!pending) {
+      await answer('Expired or not your confirmation.', true);
+      return { ok: false, action: 'filter_clear', error: 'expired_or_foreign' };
+    }
+    if (!(await canModerate())) {
+      await answer('Current group moderator permission required.', true);
+      return { ok: false, action: 'filter_clear', error: 'admin_only' };
+    }
+    let text;
+    if (cancelling) {
+      text = 'Cancelled. No filters deleted.';
+    } else {
+      try {
+        const deleted = await deleteFilterSnapshot(db, pending.targetChatId, pending.snapshot);
+        text = `Deleted ${deleted} matching filters. New or changed filter contents were retained.`;
+      } catch {
+        text = 'Deletion not fully confirmed; some filters may have been removed. Inspect /filters before retrying.';
+      }
+    }
+    await dropFilterClearRequest(db, token);
+    if (api?.editMessageText) {
+      await api.editMessageText({
+        chat_id: chatId,
+        message_id: messageId,
+        text,
+        parse_mode: 'HTML',
+        reply_markup: { inline_keyboard: [] },
+      });
+    }
+    await answer();
+    return { ok: true, action: cancelling ? 'filtercancel' : 'filterclear', text };
   }
 
   // --- Navigation & Help ---

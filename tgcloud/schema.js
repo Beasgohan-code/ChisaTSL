@@ -168,6 +168,16 @@ export const TABLES_SQL = [
     PRIMARY KEY (chat_id, keyword)
   );`,
 
+  `CREATE TABLE IF NOT EXISTS filter_clear_requests (
+    token TEXT PRIMARY KEY,
+    chat_id INTEGER NOT NULL,
+    message_id INTEGER NOT NULL,
+    requester_id INTEGER NOT NULL,
+    target_chat_id INTEGER NOT NULL,
+    snapshot_json TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
+  );`,
+
   `CREATE TABLE IF NOT EXISTS notes (
     chat_id INTEGER NOT NULL,
     name TEXT NOT NULL,

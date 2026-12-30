@@ -11,6 +11,7 @@ import { parseOnOff, escapeHtmlText, usage, resolveTarget, displayName } from '.
 import {
   saveFilter, removeFilter, listFilters,
   saveNote, getNote, listNotes, deleteNote,
+  captureFilterCopy, requestFilterClear,
 } from './content.js';
 import { t } from './i18n.js';
 import { activityEventCard } from './logger.js';
@@ -389,8 +390,46 @@ export async function handleFilterFamily(ctx) {
     return { ok: true, action: 'filters', filters: rows.map((r) => r.keyword) };
   }
   if (ctx.canonical === 'unfilterall') {
-    await ctx.db?.run?.('DELETE FROM filters WHERE chat_id = ?', [ctx.chatId]);
-    return { ok: true, action: 'unfilterall', cleared: true };
+    // `saved_filters::request_clear` — a destructive bulk delete is confirmed
+    // by the requester and only the snapshotted filters are eligible.
+    const request = await requestFilterClear(ctx.db, {
+      chatId: ctx.chatId,
+      messageId: ctx.message?.message_id ?? 0,
+      requesterId: ctx.userId ?? 0,
+      targetChatId: ctx.chatId,
+    });
+    if (!request?.ok) {
+      return {
+        ok: false,
+        action: 'unfilterall',
+        error: request?.error ?? 'confirmation_unavailable',
+        text: 'Could not create filter deletion confirmation. Nothing was deleted.',
+      };
+    }
+    return {
+      ok: true,
+      action: 'unfilterall',
+      cleared: 0,
+      pending: true,
+      token: request.token,
+      count: request.count,
+      text: `Delete up to <b>${request.count}</b> filters from the selected group? `
+        + 'Only this snapshot is eligible. Confirmation expires in 2 minutes.',
+      markup: {
+        inline_keyboard: [[
+          {
+            text: 'Delete saved filters',
+            callback_data: `filterclear:${request.token}`,
+            style: 'danger',
+          },
+          {
+            text: 'Cancel',
+            callback_data: `filtercancel:${request.token}`,
+            style: 'primary',
+          },
+        ]],
+      },
+    };
   }
   const keyword = ctx.args.trim().split(/\s+/)[0]?.toLowerCase();
   if (ctx.canonical === 'unfilter' || ctx.canonical === 'delfilter' || ctx.canonical === 'stopfilter') {
@@ -399,7 +438,24 @@ export async function handleFilterFamily(ctx) {
   }
   if (!keyword) return usage('filter', 'filter <keyword> <content>');
   const content = ctx.args.trim().slice(keyword.length).trim();
-  return saveFilter(ctx.db, ctx.chatId, keyword, content, ctx.message?.message_id ?? null);
+  if (content) {
+    return saveFilter(ctx.db, ctx.chatId, keyword, content, ctx.message?.message_id ?? null);
+  }
+  // No explicit text: a replied-to message is captured as a real copy source.
+  const reply = ctx.message?.reply_to_message;
+  if (!reply) {
+    return {
+      ok: false,
+      action: 'filter',
+      error: 'usage',
+      text: '/filter &lt;keyword&gt; (reply to a message) or /filter &lt;keyword&gt; &lt;text&gt;',
+    };
+  }
+  const captured = captureFilterCopy(reply, ctx.chatId);
+  if (!captured.ok) {
+    return { ok: false, action: 'filter', error: 'capture_failed', text: escapeHtmlText(captured.error) };
+  }
+  return saveFilter(ctx.db, ctx.chatId, keyword, captured.stored, reply.message_id ?? null);
 }
 
 export async function handleNoteFamily(ctx) {

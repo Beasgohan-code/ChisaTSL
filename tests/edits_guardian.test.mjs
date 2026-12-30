@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 
 import handleMessage from '../tgcloud/handlers/message.js';
+import handleCallbackQuery from '../tgcloud/handlers/callback_query.js';
 import handleEditedMessage from '../tgcloud/handlers/edited_message.js';
 import { applySchema, createSqliteAdapter } from '../tgcloud/lib/db.js';
 import { getGuardianSettings } from '../tgcloud/lib/moderation.js';
@@ -37,6 +38,8 @@ function makeApi(sink, memberStatus = 'member') {
       return { message_id: 700 + sink.length };
     },
     deleteMessage: rec('deleteMessage'),
+    editMessageText: rec('editMessageText'),
+    answerCallbackQuery: rec('answerCallbackQuery'),
     getChatMember: async (params) => {
       sink.push({ method: 'getChatMember', params });
       if (params.user_id === MEMBER) return { status: memberStatus };
@@ -268,4 +271,125 @@ test('/permit refuses arguments, anonymous targets and the 100-user cap', async 
   assert.match(list.text, /^Permitted user IDs:/);
   assert.match(list.text, /<code>10000<\/code>/);
   assert.equal(list.action, 'permitlist');
+});
+
+test('/filter captures a replied message as a copy and rejects unsafe sources', async () => {
+  const db = await makeDb();
+  const sink = [];
+  const api = { ...makeApi(sink), copyMessage: async (params) => { sink.push({ method: 'copyMessage', params }); return {}; } };
+
+  const source = {
+    message_id: 55,
+    chat: GROUP,
+    text: 'source post',
+    reply_markup: { inline_keyboard: [[{ text: 'Site', url: 'https://example.com' }]] },
+  };
+  const saved = await handleMessage(
+    { chat: GROUP, from: { id: OWNER }, message_id: 56, text: '/filter promo', reply_to_message: source },
+    { api, db },
+  );
+  assert.equal(saved.ok, true);
+  const row = await db.get('SELECT content FROM filters WHERE chat_id = ? AND keyword = ?', [CHAT_ID, 'promo']);
+  assert.match(String(row.content), /^\u001eCHISA_FILTER_COPY_V1:/);
+
+  // Matching the trigger replays it with copyMessage, not sendMessage.
+  const before = sink.length;
+  const hit = await handleMessage({ chat: GROUP, from: { id: MEMBER }, message_id: 57, text: 'need promo please' }, { api, db });
+  assert.equal(hit.action, 'filter_reply');
+  assert.equal(hit.kind, 'copy');
+  const copy = sink.slice(before).find((c) => c.method === 'copyMessage');
+  assert.deepEqual(
+    { from_chat_id: copy.params.from_chat_id, message_id: copy.params.message_id, reply_to_message_id: copy.params.reply_to_message_id },
+    { from_chat_id: CHAT_ID, message_id: 55, reply_to_message_id: 57 },
+  );
+  assert.deepEqual(copy.params.reply_markup, source.reply_markup);
+
+  // Callback buttons and protected content cannot be stored as copies.
+  const callbackSource = { ...source, message_id: 58, reply_markup: { inline_keyboard: [[{ text: 'Press', callback_data: 'x' }]] } };
+  const rejected = await handleMessage(
+    { chat: GROUP, from: { id: OWNER }, message_id: 59, text: '/filter bad', reply_to_message: callbackSource },
+    { api, db },
+  );
+  assert.equal(rejected.error, 'capture_failed');
+  assert.match(rejected.text, /Only URL buttons can be saved/);
+
+  const protectedSource = { ...source, message_id: 60, has_protected_content: true, reply_markup: undefined };
+  const protectedSave = await handleMessage(
+    { chat: GROUP, from: { id: OWNER }, message_id: 61, text: '/filter secret', reply_to_message: protectedSource },
+    { api, db },
+  );
+  assert.match(protectedSave.text, /Protected messages cannot be saved as copies/);
+
+  // Cross-chat sources (a connected private chat) are refused too.
+  const foreign = { ...source, message_id: 62, chat: { id: 999, type: 'private' }, reply_markup: undefined };
+  const foreignSave = await handleMessage(
+    { chat: GROUP, from: { id: OWNER }, message_id: 63, text: '/filter foreign', reply_to_message: foreign },
+    { api, db },
+  );
+  assert.match(foreignSave.text, /Save source must be in the target group/);
+
+  // Usage text when there is neither text nor a reply.
+  const usage = await handleMessage({ chat: GROUP, from: { id: OWNER }, message_id: 64, text: '/filter lonely' }, { api, db });
+  assert.match(usage.text, /reply to a message/);
+});
+
+test('/unfilterall asks the requester to confirm and deletes only the snapshot', async () => {
+  const db = await makeDb();
+  const sink = [];
+  const api = makeApi(sink);
+  for (const keyword of ['one', 'two']) {
+    await handleMessage({ chat: GROUP, from: { id: OWNER }, text: `/filter ${keyword} body ${keyword}` }, { api, db });
+  }
+
+  const asked = await handleMessage({ chat: GROUP, from: { id: OWNER }, message_id: 70, text: '/unfilterall' }, { api, db });
+  assert.equal(asked.ok, true);
+  assert.equal(asked.pending, true);
+  assert.equal(asked.count, 2);
+  assert.match(asked.text, /Delete up to <b>2<\/b> filters/);
+  const [deleteButton, cancelButton] = asked.markup.inline_keyboard[0];
+  assert.match(deleteButton.callback_data, /^filterclear:[0-9a-f]+$/);
+  assert.equal(deleteButton.style, 'danger');
+  assert.match(cancelButton.callback_data, /^filtercancel:/);
+
+  // The card message id is recorded after the send returns, so the callback is
+  // bound to the exact message the buttons live on.
+  const stored = await db.get('SELECT message_id FROM filter_clear_requests WHERE token = ?', [deleteButton.callback_data.split(':')[1]]);
+  const message = { chat: GROUP, message_id: Number(stored.message_id) };
+  // Another user cannot confirm it.
+  const other = await handleCallbackQuery(
+    { id: 'fc0', data: deleteButton.callback_data, from: { id: 999 }, message },
+    { api, db },
+  );
+  assert.equal(other.error, 'expired_or_foreign');
+
+  // The requester can, and only the snapshotted filters are removed.
+  await db.run(
+    'INSERT INTO filters (chat_id, keyword, content, source_message_id, updated_at) VALUES (?, ?, ?, ?, ?)',
+    [CHAT_ID, 'later', 'added after the snapshot', null, Date.now()],
+  );
+  const confirmed = await handleCallbackQuery(
+    { id: 'fc1', data: deleteButton.callback_data, from: { id: OWNER }, message },
+    { api, db },
+  );
+  assert.equal(confirmed.action, 'filterclear');
+  assert.match(confirmed.text, /Deleted 2 matching filters/);
+  const remaining = await db.all('SELECT keyword FROM filters WHERE chat_id = ?', [CHAT_ID]);
+  assert.deepEqual(remaining.map((r) => r.keyword), ['later']);
+  assert.deepEqual(sink.filter((c) => c.method === 'editMessageText').pop().params.reply_markup, { inline_keyboard: [] });
+
+  // A cancel path leaves everything intact and consumes the token.
+  const again = await handleMessage({ chat: GROUP, from: { id: OWNER }, message_id: 71, text: '/unfilterall' }, { api, db });
+  const cancel = again.markup.inline_keyboard[0][1];
+  const cancelled = await handleCallbackQuery(
+    { id: 'fc2', data: cancel.callback_data, from: { id: OWNER }, message: { chat: GROUP, message_id: Number((await db.get('SELECT message_id FROM filter_clear_requests WHERE token = ?', [cancel.callback_data.split(':')[1]])).message_id) } },
+    { api, db },
+  );
+  assert.equal(cancelled.action, 'filtercancel');
+  assert.match(cancelled.text, /Cancelled\. No filters deleted\./);
+  assert.equal((await db.all('SELECT keyword FROM filters WHERE chat_id = ?', [CHAT_ID])).length, 1);
+  const reuse = await handleCallbackQuery(
+    { id: 'fc3', data: cancel.callback_data, from: { id: OWNER }, message: { chat: GROUP, message_id: 89 } },
+    { api, db },
+  );
+  assert.equal(reuse.error, 'expired_or_foreign');
 });

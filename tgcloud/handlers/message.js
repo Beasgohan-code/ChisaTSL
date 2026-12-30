@@ -442,12 +442,21 @@ export default async function handleMessage(message, ctx = {}) {
     : null;
   if (reply?.text && wrappedApi?.sendMessage) {
     try {
-      await wrappedApi.sendMessage({
+      const sent = await wrappedApi.sendMessage({
         chat_id: chatId,
         text: reply.text,
         parse_mode: 'HTML',
         ...(reply.markup ? { reply_markup: reply.markup } : {}),
       });
+      // A destructive confirmation is bound to the card message that was just
+      // sent (`saved_filters::request_clear` stores `message: id`), which the
+      // handler cannot know before the send returns.
+      if (result?.token && result?.pending && sent?.message_id && db?.run) {
+        await db.run(
+          'UPDATE filter_clear_requests SET message_id = ? WHERE token = ?',
+          [sent.message_id, result.token],
+        );
+      }
     } catch {
       /* delivery failures must not turn an acknowledged action into a crash */
     }

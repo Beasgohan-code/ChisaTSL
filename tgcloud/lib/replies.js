@@ -243,6 +243,8 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
 
     // ── Filters / notes / rules ──
     case 'filter':
+      // `/filter` capture and usage failures answer with their own text.
+      if (r.text) return { text: r.text };
       return {
         text: r.saved
           ? trf('manage_filter_saved', lang, [escapeHtml(String(r.keyword ?? ''))])
@@ -252,6 +254,8 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
     case 'unfilter':
       return { text: trf('manage_filter_deleted', lang, [escapeHtml(String(r.keyword ?? ''))]) };
     case 'unfilterall':
+      // Bulk deletion is confirmed first (`saved_filters::request_clear`).
+      if (r.text) return { text: r.text, ...(r.markup ? { markup: r.markup } : {}) };
       return { text: trf('manage_filters_deleted', lang, [r.cleared ?? 0]) };
     case 'filters':
       return { text: Array.isArray(r.filters) && r.filters.length ? listText(r.filters, (f) => `• <code>${escapeHtml(String(f))}</code>`, '') : tr('manage_no_filters', lang) };
