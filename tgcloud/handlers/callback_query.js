@@ -14,6 +14,12 @@ import {
   buildLanguagesKeyboard,
 } from '../lib/ui.js';
 import { setChatSetting } from '../lib/moderation.js';
+import {
+  buildGroupStartPanel,
+  buildPrivateHelpPanel,
+  buildSupportGroupMarkup,
+} from '../lib/ui.js';
+import { parseHelpCallback, helpKeyboardRows, helpBodyWithExtras } from '../lib/help.js';
 import { t } from '../lib/i18n.js';
 
 const AUDIO_QUALITIES = new Set(['LOW', 'MEDIUM', 'HIGH', 'STUDIO']);
@@ -55,9 +61,64 @@ export default async function handleCallbackQuery(query, ctx = {}) {
 
   // --- Navigation & Help ---
   if (data === 'help_menu') {
-    await editMarkup(buildHelpGridKeyboard());
+    await editMarkup(buildHelpGridKeyboard(0));
     await answer();
     return { ok: true, action: 'help_menu' };
+  }
+
+  // `settings_back_helper` (private /start row 4) and `settings_helper`
+  // (group /start row 1) open the commands grid / settings panel exactly like
+  // `inline::private_panel` and `inline::start_pannel`.
+  if (data === 'settings_back_helper') {
+    await editMarkup(buildHelpGridKeyboard(0, { close: false }));
+    await answer();
+    return { ok: true, action: 'settings_back_helper' };
+  }
+  if (data === 'settings_helper') {
+    await editMarkup(buildSettingMarkup());
+    await answer();
+    return { ok: true, action: 'settings_helper' };
+  }
+
+  // Help pagination + category drill-down: `help_helper(Auth,0,1)`,
+  // `help_module(afk,0,1)`, `help_prev(0,1)`, `help_next(1,1)`.
+  const helpCallback = parseHelpCallback(data);
+  if (helpCallback) {
+    if (helpCallback.kind === 'help_helper' || helpCallback.kind === 'help_module') {
+      const text = helpBodyWithExtras(helpCallback.category);
+      const { rows } = helpKeyboardRows(helpCallback.page, { close: helpCallback.close });
+      if (api?.editMessageText) {
+        await api.editMessageText({
+          chat_id: chatId,
+          message_id: messageId,
+          text,
+          parse_mode: 'HTML',
+          reply_markup: { inline_keyboard: rows },
+        });
+      } else if (api?.editMessageReplyMarkup) {
+        await api.editMessageReplyMarkup({
+          chat_id: chatId,
+          message_id: messageId,
+          reply_markup: { inline_keyboard: rows },
+        });
+      }
+      await answer();
+      return { ok: true, action: 'help_category', category: helpCallback.category, page: helpCallback.page };
+    }
+    const { rows, page, maxPages } = helpKeyboardRows(helpCallback.page, { close: helpCallback.close });
+    if (api?.editMessageText) {
+      await api.editMessageText({
+        chat_id: chatId,
+        message_id: messageId,
+        text: t('help_caption'),
+        parse_mode: 'HTML',
+        reply_markup: { inline_keyboard: rows },
+      });
+    } else {
+      await editMarkup({ inline_keyboard: rows });
+    }
+    await answer();
+    return { ok: true, action: helpCallback.kind, page, maxPages };
   }
   if (data.startsWith('help_cat:')) {
     const category = data.slice('help_cat:'.length);

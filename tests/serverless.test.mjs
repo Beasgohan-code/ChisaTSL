@@ -61,12 +61,33 @@ test('start keyboard has 4 rows and omits Dev button', () => {
   assert.equal(kb.inline_keyboard[2][0].style, 'primary');
 });
 
-test('help grid has 22 categories in 4 columns plus navigation row', () => {
-  const kb = buildHelpGridKeyboard();
-  assert.equal(kb.inline_keyboard.length, 7);
-  const categories = kb.inline_keyboard.slice(0, 6).flat();
-  assert.equal(categories.length, 22);
-  assert.equal(kb.inline_keyboard[6].length, 2);
+test('help grid matches paginate_help_keyboard: 25 categories, 4 columns, 2 pages', () => {
+  const page0 = buildHelpGridKeyboard(0);
+  // 6 category rows (24 cells) + navigation row.
+  assert.equal(page0.inline_keyboard.length, 7);
+  assert.equal(page0.inline_keyboard.slice(0, 6).flat().length, 24);
+  // No Prev on the first page; Close + Next are present.
+  const nav0 = page0.inline_keyboard[6].map((b) => b.callback_data);
+  assert.deepEqual(nav0, ['close', 'help_next(1,1)']);
+
+  const page1 = buildHelpGridKeyboard(1);
+  assert.equal(page1.inline_keyboard.length, 2);
+  assert.equal(page1.inline_keyboard[0].length, 1);
+  const nav1 = page1.inline_keyboard[1].map((b) => b.callback_data);
+  assert.deepEqual(nav1, ['help_prev(0,1)', 'close']);
+
+  // 9 music helpers come first, in the upstream order.
+  const firstRow = page0.inline_keyboard[0].map((b) => b.callback_data);
+  assert.deepEqual(firstRow, [
+    'help_helper(Auth,0,1)',
+    'help_helper(Admin,0,1)',
+    'help_helper(Active,0,1)',
+    'help_helper(Play,0,1)',
+  ]);
+
+  // Back variant (opened from /start) uses settingsback_helper instead of close.
+  const fromStart = buildHelpGridKeyboard(0, { close: false });
+  assert.ok(fromStart.inline_keyboard.at(-1).some((b) => b.callback_data === 'settingsback_helper'));
 });
 
 test('player caption & 6-row keyboard preserve Chisa presentation and Stop icon', () => {

@@ -41,7 +41,12 @@ function makeApi(sink) {
 function allCallbackData() {
   const keyboards = [
     ui.buildStartKeyboard({ botUsername: 'ChisaBot' }),
-    ui.buildHelpGridKeyboard(),
+    ui.buildGroupStartPanel({ botUsername: 'ChisaBot' }),
+    ui.buildSupportGroupMarkup({}),
+    ui.buildPrivateHelpPanel({ botUsername: 'ChisaBot' }),
+    ui.buildHelpGridKeyboard(0),
+    ui.buildHelpGridKeyboard(1),
+    ui.buildHelpGridKeyboard(0, { close: false }),
     ui.buildPlayerKeyboard({}),
     ui.buildSettingMarkup(),
     ui.buildAudioQualityMarkup('HIGH'),
@@ -308,4 +313,83 @@ test('guard schedules delayed deletion jobs that guardian_sweep executes', async
   assert.ok(sink.some((c) => c.method === 'deleteMessage' && c.params.message_id === 77));
   const done = await db.get('SELECT status FROM guardian_jobs WHERE chat_id = ?', [CHAT_ID]);
   assert.equal(done.status, 'done');
+});
+
+
+test('help drill-down renders the upstream category bodies', async () => {
+  const db = await makeDb();
+  const sink = [];
+  const api = makeApi(sink);
+
+  const auth = await handleCallbackQuery(
+    { id: 'h1', data: 'help_helper(Auth,0,1)', message: { chat: { id: CHAT_ID }, message_id: 9 }, from: { id: 1 } },
+    { api, db, isSudo: true },
+  );
+  assert.equal(auth.action, 'help_category');
+  assert.equal(auth.category, 'Auth');
+  const authText = sink.find((c) => c.method === 'editMessageText').params.text;
+  assert.match(authText, /AUTH LIST of the Group/);
+  assert.match(authText, /\/auth/);
+
+  const locks = await handleCallbackQuery(
+    { id: 'h2', data: 'help_module(locks,0,1)', message: { chat: { id: CHAT_ID }, message_id: 9 }, from: { id: 1 } },
+    { api, db, isSudo: true },
+  );
+  assert.equal(locks.category, 'Locks');
+  const locksText = sink.filter((c) => c.method === 'editMessageText').pop().params.text;
+  assert.match(locksText, /\/unlock/);
+
+  const prev = await handleCallbackQuery(
+    { id: 'h3', data: 'help_prev(0,1)', message: { chat: { id: CHAT_ID }, message_id: 9 }, from: { id: 1 } },
+    { api, db, isSudo: true },
+  );
+  assert.equal(prev.action, 'help_prev');
+  assert.equal(prev.page, 0);
+
+  const next = await handleCallbackQuery(
+    { id: 'h4', data: 'help_next(1,1)', message: { chat: { id: CHAT_ID }, message_id: 9 }, from: { id: 1 } },
+    { api, db, isSudo: true },
+  );
+  assert.equal(next.maxPages, 2);
+
+  const backHelper = await handleCallbackQuery(
+    { id: 'h5', data: 'settings_back_helper', message: { chat: { id: CHAT_ID }, message_id: 9 }, from: { id: 1 } },
+    { api, db, isSudo: true },
+  );
+  assert.equal(backHelper.ok, true);
+
+  const settingsHelper = await handleCallbackQuery(
+    { id: 'h6', data: 'settings_helper', message: { chat: { id: CHAT_ID }, message_id: 9 }, from: { id: 1 } },
+    { api, db, isSudo: true },
+  );
+  assert.equal(settingsHelper.action, 'settings_helper');
+});
+
+test('group and private /start and /help use the matching panel', async () => {
+  const db = await makeDb();
+  const sink = [];
+  const api = makeApi(sink);
+
+  await handleMessage({ chat: { id: CHAT_ID, type: 'supergroup', title: 'G' }, from: { id: 1 }, text: '/start' }, { api, db });
+  const groupStart = sink.filter((c) => c.method === 'sendMessage').pop().params.reply_markup;
+  assert.equal(groupStart.inline_keyboard[0].length, 2);
+  assert.equal(groupStart.inline_keyboard[0][1].callback_data, 'settings_helper');
+
+  await handleMessage({ chat: { id: 5, type: 'private' }, from: { id: 1 }, text: '/start' }, { api, db });
+  const privateStart = sink.filter((c) => c.method === 'sendMessage').pop().params.reply_markup;
+  assert.equal(privateStart.inline_keyboard.length, 4);
+  assert.equal(privateStart.inline_keyboard[2][0].callback_data, 'LG');
+  assert.equal(privateStart.inline_keyboard[3][0].callback_data, 'settings_back_helper');
+
+  await handleMessage({ chat: { id: CHAT_ID, type: 'supergroup', title: 'G' }, from: { id: 1 }, text: '/help' }, { api, db });
+  const groupHelp = sink.filter((c) => c.method === 'sendMessage').pop().params.reply_markup;
+  assert.match(groupHelp.inline_keyboard[0][0].url, /\?start=help$/);
+
+  await handleMessage({ chat: { id: 5, type: 'private' }, from: { id: 1 }, text: '/help' }, { api, db });
+  const privateHelp = sink.filter((c) => c.method === 'sendMessage').pop().params.reply_markup;
+  assert.equal(privateHelp.inline_keyboard.length, 7);
+
+  await handleMessage({ chat: { id: 5, type: 'private' }, from: { id: 1 }, text: '/ping' }, { api, db });
+  const pingMarkup = sink.filter((c) => c.method === 'sendMessage').pop().params.reply_markup;
+  assert.equal(pingMarkup.inline_keyboard[0][0].text, 'Support');
 });

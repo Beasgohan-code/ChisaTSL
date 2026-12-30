@@ -2,18 +2,14 @@
  * Chisa Telegram UI builders preserving exact Multi-MusicBot layout & callbacks.
  */
 
+import { helpKeyboardRows } from './help.js';
+
 export const DEFAULT_SUPPORT_URL = 'https://t.me/ChisaSupport';
 export const DEFAULT_UPDATES_URL = 'https://t.me/ChisaUpdates';
 export const STOP_CUSTOM_EMOJI_ID = '6066654031588107383';
 
-export const HELP_CATEGORIES = Object.freeze([
-  ['play', 'Play'], ['playlist', 'Playlist'], ['queue', 'Queue'], ['controls', 'Controls'],
-  ['channel', 'Channel'], ['lyrics', 'Lyrics'], ['search', 'Search'], ['radio', 'Radio'],
-  ['admin', 'Admin'], ['bans', 'Bans'], ['warns', 'Warns'], ['locks', 'Locks'],
-  ['flood', 'Flood'], ['guardian', 'Guardian'], ['filters', 'Filters'], ['notes', 'Notes'],
-  ['greetings', 'Greetings'], ['afk', 'AFK'], ['tagall', 'Tag All'], ['stickers', 'Stickers'],
-  ['quotly', 'Quotly'], ['dev', 'Dev'],
-]);
+/** Re-exported so callers keep a single import site for help metadata. */
+export { ALL_HELP_CATEGORIES as HELP_CATEGORIES } from './help.js';
 
 export function escapeHtml(value) {
   return String(value ?? '')
@@ -23,36 +19,65 @@ export function escapeHtml(value) {
     .replace(/"/g, '&quot;');
 }
 
+/**
+ * Private `/start` panel — exact `inline::private_panel` layout:
+ * Add Me / Updates+Support / Language / Commands. No Dev button.
+ */
 export function buildStartKeyboard({ botUsername = 'ChisaBot', updatesUrl = DEFAULT_UPDATES_URL, supportUrl = DEFAULT_SUPPORT_URL } = {}) {
-  // Exact 4-row Dev-free layout from Multi-MusicBot
   return {
     inline_keyboard: [
       [{ text: 'Add Me', url: `https://t.me/${botUsername}?startgroup=true`, style: 'primary' }],
       [
-        { text: 'Updates', url: updatesUrl },
-        { text: 'Support', url: supportUrl },
+        { text: 'Updates', url: updatesUrl, style: 'success' },
+        { text: 'Support', url: supportUrl, style: 'success' },
       ],
-      [{ text: 'Language', callback_data: 'lang_menu', style: 'primary' }],
-      [{ text: 'Commands', callback_data: 'help_menu' }],
+      [{ text: 'Language', callback_data: 'LG', style: 'primary' }],
+      [{ text: 'Commands', callback_data: 'settings_back_helper', style: 'primary' }],
     ],
   };
 }
 
-export function buildHelpGridKeyboard() {
-  // 22 categories in 4 columns (6 rows, last row partial) + separate navigation row
-  const rows = [];
-  for (let i = 0; i < HELP_CATEGORIES.length; i += 4) {
-    rows.push(
-      HELP_CATEGORIES.slice(i, i + 4).map(([key, label]) => ({
-        text: label,
-        callback_data: `help_cat:${key}`,
-      })),
-    );
-  }
-  rows.push([
-    { text: 'Back', callback_data: 'settings_back', style: 'primary' },
-    { text: 'Close', callback_data: 'close', style: 'danger' },
-  ]);
+/**
+ * Group `/start` panel — exact `inline::start_pannel` layout:
+ * [Add Me, Settings] plus a support row when the URLs are configured.
+ */
+export function buildGroupStartPanel({ botUsername = 'ChisaBot', updatesUrl = DEFAULT_UPDATES_URL, supportUrl = DEFAULT_SUPPORT_URL } = {}) {
+  const rows = [[
+    { text: 'Add Me', url: `https://t.me/${botUsername}?startgroup=true`, style: 'primary' },
+    { text: 'Settings', callback_data: 'settings_helper', style: 'primary' },
+  ]];
+  const support = [];
+  if (String(updatesUrl).startsWith('http')) support.push({ text: 'Updates', url: updatesUrl, style: 'success' });
+  if (String(supportUrl).startsWith('http')) support.push({ text: 'Support', url: supportUrl, style: 'success' });
+  if (support.length) rows.push(support);
+  return { inline_keyboard: rows };
+}
+
+/** `inline::support_group_markup` — single Support button used on `/ping`. */
+export function buildSupportGroupMarkup({ supportUrl = DEFAULT_SUPPORT_URL } = {}) {
+  return { inline_keyboard: [[{ text: 'Support', url: supportUrl, style: 'success' }]] };
+}
+
+/** `inline::private_help_panel` — group `/help` deep-link to the private menu. */
+export function buildPrivateHelpPanel({ botUsername = 'ChisaBot' } = {}) {
+  return {
+    inline_keyboard: [[
+      {
+        text: 'Open Help Menu',
+        url: `https://t.me/${botUsername}?start=help`,
+        style: 'primary',
+      },
+    ]],
+  };
+}
+
+/**
+ * Help grid — exact `paginate_help_keyboard` layout: 25 categories (9 music +
+ * 16 management) in 4 columns, 6 category rows per page, then a Prev/Close/Next
+ * navigation row. Page 0 shows 24 cells + navigation.
+ */
+export function buildHelpGridKeyboard(page = 0, { close = true } = {}) {
+  const { rows } = helpKeyboardRows(page, { close });
   return { inline_keyboard: rows };
 }
 

@@ -1,6 +1,9 @@
 import { parseCommand } from '../lib/commands.js';
 import {
   buildStartKeyboard,
+  buildGroupStartPanel,
+  buildPrivateHelpPanel,
+  buildSupportGroupMarkup,
   buildHelpGridKeyboard,
   buildPlayerCaption,
   buildPlayerKeyboard,
@@ -184,27 +187,29 @@ export default async function handleMessage(message, ctx = {}) {
   // ── UI-only commands keep their dedicated card renderers ──
   switch (parsed.canonical) {
     case 'start': {
+      const inGroup = isGroupChat(message);
       if (api?.sendMessage) {
         await api.sendMessage({
           chat_id: chatId,
           text: t('start_caption'),
           parse_mode: 'HTML',
-          reply_markup: buildStartKeyboard({ botUsername }),
+          reply_markup: inGroup ? buildGroupStartPanel({ botUsername }) : buildStartKeyboard({ botUsername }),
         });
       }
-      return { ok: true, action: 'start' };
+      return { ok: true, action: 'start', panel: inGroup ? 'group' : 'private' };
     }
 
     case 'help': {
+      const inGroup = isGroupChat(message);
       if (api?.sendMessage) {
         await api.sendMessage({
           chat_id: chatId,
           text: t('help_caption'),
           parse_mode: 'HTML',
-          reply_markup: buildHelpGridKeyboard(),
+          reply_markup: inGroup ? buildPrivateHelpPanel({ botUsername }) : buildHelpGridKeyboard(0),
         });
       }
-      return { ok: true, action: 'help_menu' };
+      return { ok: true, action: 'help_menu', panel: inGroup ? 'group' : 'private' };
     }
 
     case 'ping': {
@@ -214,7 +219,12 @@ export default async function handleMessage(message, ctx = {}) {
         hostMemPct: ctx.hostMemPct ?? null,
       });
       if (api?.sendMessage) {
-        await api.sendMessage({ chat_id: chatId, text: card, parse_mode: 'HTML' });
+        await api.sendMessage({
+          chat_id: chatId,
+          text: card,
+          parse_mode: 'HTML',
+          reply_markup: buildSupportGroupMarkup(),
+        });
       }
       return { ok: true, action: 'ping', text: card };
     }
