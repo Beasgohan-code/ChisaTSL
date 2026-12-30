@@ -63,3 +63,21 @@ export async function setLocks(db, chatId, lockTypes, enabled, now = Date.now())
   }
   return lockTypes.length;
 }
+
+/**
+ * Schedule a Guardian delayed-deletion job for a message.
+ * Returns the job id, or `null` when no delay applies.
+ */
+export async function enqueueGuardianJob(db, {
+  chatId, messageId, kind = 'message', delaySec, revision = 0, now = Date.now(),
+}) {
+  if (!db?.run || !Number.isFinite(delaySec) || delaySec <= 0) return null;
+  const jobId = `g:${chatId}:${messageId}:${kind}`;
+  await db.run(
+    `INSERT INTO guardian_jobs (job_id, chat_id, message_id, revision, kind, due_at, status)
+     VALUES (?, ?, ?, ?, ?, ?, 'pending')
+     ON CONFLICT(job_id) DO UPDATE SET due_at = excluded.due_at, revision = excluded.revision, status = 'pending'`,
+    [jobId, chatId, messageId, revision, kind, now + delaySec * 1000],
+  );
+  return jobId;
+}

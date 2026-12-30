@@ -1,5 +1,7 @@
 # Chisa — Security Audit
 
+_References to `src/...` and `strings/...` point at the upstream `Beasgohan-code/Multi-MusicBot` repository at commit `b12a894`._
+
 ## 1. Controls Already Present in Legacy Codebase
 - Secret-redacted `Debug` implementation on `Config` (`src/config/mod.rs`).
 - `METRICS_TOKEN` header (`x-metrics-token`) guard on `/metrics`.

@@ -3,6 +3,8 @@
  * and the filter / AFK / lock handlers that run before command dispatch.
  */
 
+import { enqueueGuardianJob, getGuardianSettings } from './moderation.js';
+
 const URL_PATTERN = /(https?:\/\/|www\.|t\.me\/|telegram\.me\/)\S+/i;
 
 const LOCK_MEDIA_CHECKS = Object.freeze({
@@ -140,7 +142,27 @@ export async function enforceMessage(api, db, message, { isAdminOverride = null,
     return { action: 'filter_reply', keyword: filter.keyword };
   }
 
-  // 5. AFK notice on reply
+  // 5. Guardian delayed deletion for ordinary member messages
+  const guardian = await getGuardianSettings(db, chatId);
+  if (guardian?.enabled) {
+    const hasMedia = Boolean(
+      message.photo || message.video || message.audio || message.document
+      || message.voice || message.sticker || message.animation,
+    );
+    const delay = hasMedia ? guardian.media_delay_sec : guardian.edit_delay_sec;
+    if (delay) {
+      await enqueueGuardianJob(db, {
+        chatId,
+        messageId: message.message_id,
+        kind: hasMedia ? 'media' : 'message',
+        delaySec: delay,
+        revision: guardian.revision,
+      });
+      return { action: 'guardian_scheduled', delay_sec: delay, kind: hasMedia ? 'media' : 'message' };
+    }
+  }
+
+  // 6. AFK notice on reply
   const repliedTo = message.reply_to_message?.from?.id;
   if (repliedTo) {
     const afk = await afkFor(db, chatId, repliedTo);

@@ -1,5 +1,7 @@
 # Chisa — Serverless Architecture Audit
 
+_References to `src/...` and `strings/...` point at the upstream `Beasgohan-code/Multi-MusicBot` repository at commit `b12a894`._
+
 **Source Repository:** `https://github.com/Beasgohan-code/Multi-MusicBot`
 **Source Branch:** `arena/2a88ec45-multi-musicbot`
 **Source Commit:** `b12a894` (`Polish rich next-track controls and clarify GitHub release access errors`)

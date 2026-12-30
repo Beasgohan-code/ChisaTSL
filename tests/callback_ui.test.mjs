@@ -1,0 +1,311 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+
+import handleCallbackQuery from '../tgcloud/handlers/callback_query.js';
+import handleMessage from '../tgcloud/handlers/message.js';
+import handleChatMember from '../tgcloud/handlers/chat_member.js';
+import handleChatJoinRequest from '../tgcloud/handlers/chat_join_request.js';
+import handleInlineQuery from '../tgcloud/handlers/inline_query.js';
+import { applySchema, createSqliteAdapter } from '../tgcloud/lib/db.js';
+import * as ui from '../tgcloud/lib/ui.js';
+import { t } from '../tgcloud/lib/i18n.js';
+
+const SUDO_USER = 1;
+const CHAT_ID = -1001234567890;
+
+async function makeDb() {
+  const db = createSqliteAdapter(new DatabaseSync(':memory:'));
+  await applySchema(db);
+  await db.run('INSERT INTO sudo_users (user_id, added_by, created_at) VALUES (?, ?, ?)', [SUDO_USER, SUDO_USER, Date.now()]);
+  return db;
+}
+
+function makeApi(sink) {
+  const rec = (name) => async (params) => {
+    sink.push({ method: name, params });
+    return {};
+  };
+  return {
+    sendMessage: rec('sendMessage'),
+    editMessageText: rec('editMessageText'),
+    editMessageReplyMarkup: rec('editMessageReplyMarkup'),
+    answerCallbackQuery: rec('answerCallbackQuery'),
+    deleteMessage: rec('deleteMessage'),
+    getChatMember: async () => ({ status: 'administrator' }),
+    answerInlineQuery: rec('answerInlineQuery'),
+  };
+}
+
+/** Collect every `callback_data` emitted by every keyboard builder in ui.js. */
+function allCallbackData() {
+  const keyboards = [
+    ui.buildStartKeyboard({ botUsername: 'ChisaBot' }),
+    ui.buildHelpGridKeyboard(),
+    ui.buildPlayerKeyboard({}),
+    ui.buildSettingMarkup(),
+    ui.buildAudioQualityMarkup('HIGH'),
+    ui.buildVideoQualityMarkup('HD_720p'),
+    ui.buildAuthUsersMarkup(false),
+    ui.buildPlaymodeUsersMarkup({}),
+    ui.buildCleanmodeSettingsMarkup({}),
+    ui.buildInstantplayMarkup(true),
+    ui.buildStatsButtons(true),
+    ui.buildStatsButtons(false),
+    ui.buildGetStatsMarkup(),
+    ui.buildBackStatsButtons(),
+    ui.buildQueueMarkup('vid1', 'g'),
+    ui.buildQueueBackMarkup('g'),
+    ui.buildAutoplayMarkup(CHAT_ID, true),
+    ui.buildLanguagesKeyboard('en'),
+  ];
+  const out = new Set();
+  for (const kb of keyboards) {
+    for (const row of kb.inline_keyboard) {
+      for (const button of row) {
+        if (button.callback_data) out.add(button.callback_data);
+      }
+    }
+  }
+  return [...out];
+}
+
+test('every callback the keyboards emit is handled by callback_query', async () => {
+  const db = await makeDb();
+  const callbacks = allCallbackData();
+  assert.ok(callbacks.length > 40, `expected a rich keyboard surface, got ${callbacks.length}`);
+
+  const unhandled = [];
+  for (const data of callbacks) {
+    const sink = [];
+    const api = makeApi(sink);
+    const res = await handleCallbackQuery(
+      { id: `cb-${data}`, data, message: { chat: { id: CHAT_ID, type: 'supergroup' }, message_id: 7 }, from: { id: SUDO_USER } },
+      { api, db, isSudo: true },
+    );
+    if (res.action === 'unknown_callback' || res.ok === false && res.error === 'unknown_callback') {
+      unhandled.push(data);
+    }
+  }
+  assert.deepEqual(unhandled, [], `unhandled callbacks: ${unhandled.join(', ')}`);
+});
+
+test('bot stats and queued-list callbacks work end to end', async () => {
+  const db = await makeDb();
+  await db.run('INSERT INTO users (user_id, first_name, created_at, updated_at) VALUES (?, ?, ?, ?)', [5, 'A', Date.now(), Date.now()]);
+  await db.run('INSERT INTO queues (chat_id, position, track_id, title, duration_sec, source, media_mode, requested_by, requested_by_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
+    CHAT_ID, 1, 't1', 'First Song', 200, 'youtube', 'audio', 5, 'Alice', Date.now(),
+  ]);
+  await db.run('INSERT INTO queues (chat_id, position, track_id, title, duration_sec, source, media_mode, requested_by, requested_by_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
+    CHAT_ID, 2, 't2', 'Second Song', 180, 'youtube', 'audio', 6, 'Bob', Date.now(),
+  ]);
+
+  const sink = [];
+  const api = makeApi(sink);
+
+  const stats = await handleCallbackQuery(
+    { id: 'cb-stats', data: 'bot_stats_sudo', message: { chat: { id: CHAT_ID }, message_id: 3 }, from: { id: SUDO_USER } },
+    { api, db, isSudo: true },
+  );
+  assert.equal(stats.action, 'bot_stats_sudo');
+  const statsText = sink.find((c) => c.method === 'editMessageText')?.params.text || '';
+  assert.match(statsText, /Users: <b>1<\/b>/);
+  assert.match(statsText, /Pending jobs: <b>0<\/b>/);
+
+  const notSudo = await handleCallbackQuery(
+    { id: 'cb-stats2', data: 'bot_stats_sudo', message: { chat: { id: CHAT_ID }, message_id: 3 }, from: { id: 9 } },
+    { api, db, isSudo: false },
+  );
+  assert.equal(notSudo.ok, false);
+  assert.equal(notSudo.error, 'sudo_only');
+
+  const queued = await handleCallbackQuery(
+    { id: 'cb-q', data: 'GetQueued g|vid1', message: { chat: { id: CHAT_ID }, message_id: 4 } },
+    { api, db },
+  );
+  assert.equal(queued.queued, 2);
+  const queueEdit = sink.filter((c) => c.method === 'editMessageText').pop();
+  assert.match(queueEdit.params.text, /First Song/);
+  assert.equal(queueEdit.params.reply_markup.inline_keyboard[0][0].callback_data, 'qdel 1|g');
+
+  const del = await handleCallbackQuery(
+    { id: 'cb-qdel', data: 'qdel 1|g', message: { chat: { id: CHAT_ID }, message_id: 4 } },
+    { api, db },
+  );
+  assert.equal(del.ok, true);
+  const remaining = await db.all('SELECT title FROM queues WHERE chat_id = ?', [CHAT_ID]);
+  assert.deepEqual(remaining.map((r) => r.title), ['First Song']);
+});
+
+test('localized captions never fall back to raw keys', () => {
+  const rendered = t('settings_caption', { chat: 'My Group' });
+  assert.match(rendered, /My Group Settings/);
+  assert.doesNotMatch(rendered, /settings_caption/);
+  assert.match(t('language_caption'), /Select Language/);
+  assert.match(t('start_caption'), /Chisa/);
+  assert.match(t('help_caption'), /Chisa Commands/);
+});
+
+test('chat_member, join request and inline query handlers respond', async () => {
+  const db = await makeDb();
+  const sink = [];
+  const api = makeApi(sink);
+
+  const joined = await handleChatMember(
+    {
+      chat: { id: CHAT_ID, type: 'supergroup', title: 'Group' },
+      new_chat_member: { status: 'member', user: { id: 500, first_name: 'Newbie' } },
+      old_chat_member: { status: 'left', user: { id: 500, first_name: 'Newbie' } },
+    },
+    { api, db },
+  );
+  assert.equal(joined.ok, true);
+
+  const joinReq = await handleChatJoinRequest(
+    {
+      chat: { id: CHAT_ID, type: 'supergroup', title: 'Group' },
+      from: { id: 501, first_name: 'Requester', username: 'req' },
+    },
+    { api, db },
+  );
+  assert.equal(joinReq.ok, true);
+
+  const inline = await handleInlineQuery(
+    { id: 'iq1', query: 'lofi beats', from: { id: 77 } },
+    { api, db },
+  );
+  assert.equal(inline.ok, true);
+  assert.ok(Array.isArray(inline.results));
+});
+
+test('raid shield declines join requests only when enabled', async () => {
+  const db = await makeDb();
+  const sink = [];
+  const api = { ...makeApi(sink), declineChatJoinRequest: async (p) => sink.push({ method: 'declineChatJoinRequest', params: p }) };
+
+  // Default: requests are allowed.
+  const allowed = await handleChatJoinRequest(
+    { chat: { id: CHAT_ID, type: 'supergroup' }, from: { id: 900, first_name: 'A' } },
+    { api, db },
+  );
+  assert.equal(allowed.action, 'allowed');
+
+  // `/raid on` must flip the same key the join-request handler reads.
+  await handleMessage(
+    { chat: { id: CHAT_ID, type: 'supergroup' }, from: { id: 2, first_name: 'Admin' }, text: '/raid on' },
+    { api, db },
+  );
+  const declined = await handleChatJoinRequest(
+    { chat: { id: CHAT_ID, type: 'supergroup' }, from: { id: 901, first_name: 'B' } },
+    { api, db },
+  );
+  assert.equal(declined.action, 'declined');
+  assert.ok(sink.some((c) => c.method === 'declineChatJoinRequest' && c.params.user_id === 901));
+
+  // `/raid off` restores normal joins.
+  await handleMessage(
+    { chat: { id: CHAT_ID, type: 'supergroup' }, from: { id: 2, first_name: 'Admin' }, text: '/raid off' },
+    { api, db },
+  );
+  const allowedAgain = await handleChatJoinRequest(
+    { chat: { id: CHAT_ID, type: 'supergroup' }, from: { id: 902, first_name: 'C' } },
+    { api, db },
+  );
+  assert.equal(allowedAgain.action, 'allowed');
+});
+
+test('welcome and goodbye greetings render placeholders and honour clean mode', async () => {
+  const db = await makeDb();
+  const sink = [];
+  const api = {
+    ...makeApi(sink),
+    sendMessage: async (params) => {
+      sink.push({ method: 'sendMessage', params });
+      return { message_id: 100 + sink.length };
+    },
+  };
+
+  await handleMessage(
+    { chat: { id: CHAT_ID, type: 'supergroup', title: 'Chisa HQ' }, from: { id: 2, first_name: 'Admin' }, text: '/setwelcome Hi {mention}, welcome to <b>{chat}</b> ({count} here)' },
+    { api, db },
+  );
+
+  const joined = await handleChatMember(
+    {
+      chat: { id: CHAT_ID, type: 'supergroup', title: 'Chisa HQ' },
+      old_chat_member: { status: 'left', user: { id: 555, first_name: 'Nina' } },
+      new_chat_member: { status: 'member', user: { id: 555, first_name: 'Nina' } },
+    },
+    { api, db },
+  );
+  assert.equal(joined.action, 'welcome');
+  const welcomeText = sink.filter((c) => c.method === 'sendMessage').pop().params.text;
+  assert.match(welcomeText, /Hi <a href="tg:\/\/user\?id=555">Nina<\/a>, welcome to <b>Chisa HQ<\/b>/);
+
+  // Clean-welcome deletes the previous greeting before sending the next one.
+  await handleMessage(
+    { chat: { id: CHAT_ID, type: 'supergroup', title: 'Chisa HQ' }, from: { id: 2, first_name: 'Admin' }, text: '/cleanwelcome on' },
+    { api, db },
+  );
+  await handleChatMember(
+    {
+      chat: { id: CHAT_ID, type: 'supergroup', title: 'Chisa HQ' },
+      old_chat_member: { status: 'left', user: { id: 556, first_name: 'Omar' } },
+      new_chat_member: { status: 'member', user: { id: 556, first_name: 'Omar' } },
+    },
+    { api, db },
+  );
+  assert.ok(sink.some((c) => c.method === 'deleteMessage'));
+
+  const goodbye = await handleChatMember(
+    {
+      chat: { id: CHAT_ID, type: 'supergroup', title: 'Chisa HQ' },
+      old_chat_member: { status: 'member', user: { id: 557, first_name: 'Pia' } },
+      new_chat_member: { status: 'left', user: { id: 557, first_name: 'Pia' } },
+    },
+    { api, db },
+  );
+  assert.equal(goodbye.action, 'goodbye');
+  const goodbyeText = sink.filter((c) => c.method === 'sendMessage').pop().params.text;
+  assert.match(goodbyeText, /Pia left <b>Chisa HQ<\/b>/);
+});
+
+test('guard schedules delayed deletion jobs that guardian_sweep executes', async () => {
+  const { default: guardianSweep } = await import('../tgcloud/tasks/guardian_sweep.js');
+  const db = await makeDb();
+  const sink = [];
+  const api = { ...makeApi(sink), getChatMember: async () => ({ status: 'member' }) };
+
+  const guard = await handleMessage(
+    { chat: { id: CHAT_ID, type: 'supergroup' }, from: { id: SUDO_USER, first_name: 'Owner' }, text: '/guard 5m' },
+    { api, db },
+  );
+  assert.equal(guard.ok, true);
+  assert.equal(guard.settings.enabled, 1);
+
+  const memberMsg = {
+    chat: { id: CHAT_ID, type: 'supergroup' },
+    from: { id: 808, first_name: 'Member' },
+    message_id: 77,
+    text: 'hello there',
+  };
+  const scheduled = await handleMessage(memberMsg, { api, db });
+  assert.equal(scheduled.action, 'guardian_scheduled');
+  assert.equal(scheduled.delay_sec, 300);
+
+  const rows = await db.all('SELECT * FROM guardian_jobs WHERE chat_id = ?', [CHAT_ID]);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].status, 'pending');
+
+  // Nothing due yet.
+  const early = await guardianSweep({ api, db });
+  assert.equal(early.processed, 0);
+
+  // Force the job due and sweep again.
+  await db.run('UPDATE guardian_jobs SET due_at = ? WHERE chat_id = ?', [Date.now() - 1000, CHAT_ID]);
+  const swept = await guardianSweep({ api, db });
+  assert.equal(swept.processed, 1);
+  assert.ok(sink.some((c) => c.method === 'deleteMessage' && c.params.message_id === 77));
+  const done = await db.get('SELECT status FROM guardian_jobs WHERE chat_id = ?', [CHAT_ID]);
+  assert.equal(done.status, 'done');
+});

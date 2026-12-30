@@ -1,5 +1,7 @@
 # Chisa — Database Audit
 
+_References to `src/...` and `strings/...` point at the upstream `Beasgohan-code/Multi-MusicBot` repository at commit `b12a894`._
+
 ## 1. Legacy MongoDB Schema (`queen` database, 43 collections)
 
 Extracted from `src/core/database/mod.rs`:

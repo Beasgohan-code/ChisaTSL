@@ -1,5 +1,7 @@
 # Chisa — Feature Parity Matrix
 
+_References to `src/...` and `strings/...` point at the upstream `Beasgohan-code/Multi-MusicBot` repository at commit `b12a894`._
+
 Every feature from `Beasgohan-code/Multi-MusicBot` (`b12a894`, branch `arena/2a88ec45-multi-musicbot`) mapped to its current status and Telegram Serverless target module.
 
 Status Legend: **Working** | **Partially working** | **Broken** | **Missing** | **Unverified**

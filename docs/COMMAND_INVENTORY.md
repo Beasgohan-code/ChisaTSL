@@ -1,5 +1,7 @@
 # ChisaTSL — Command Inventory (251 canonical commands / 321 aliases)
 
+_References to `src/...` and `strings/...` point at the upstream `Beasgohan-code/Multi-MusicBot` repository at commit `b12a894`._
+
 Generated from `strings/cmds/en.yml` plus every `match cmd` arm in the Multi-MusicBot Rust sources.
 Verify with `npm test` (`tests/command_parity.test.mjs`).
 

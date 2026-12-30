@@ -224,6 +224,84 @@ export default async function handleCallbackQuery(query, ctx = {}) {
     return { ok: true, action: 'queue_back_timer' };
   }
 
+  // --- Bot host stats (sudo-only, mirrors tools/mod.rs "bot_stats_sudo") ---
+  if (data === 'bot_stats_sudo') {
+    if (!ctx.isSudo) {
+      await answer(t('sudo_only'), true);
+      return { ok: false, action: 'bot_stats_sudo', error: 'sudo_only' };
+    }
+    const users = db?.get ? await db.get('SELECT COUNT(*) AS c FROM users') : null;
+    const chats = db?.get ? await db.get('SELECT COUNT(*) AS c FROM chats') : null;
+    const jobs = db?.get ? await db.get("SELECT COUNT(*) AS c FROM jobs WHERE status = 'pending'") : null;
+    const workers = db?.get ? await db.get('SELECT COUNT(*) AS c FROM runtime_registry') : null;
+    const text = [
+      '<b>Bot Stats</b>',
+      `<blockquote>Users: <b>${Number(users?.c ?? 0)}</b>`,
+      `Chats: <b>${Number(chats?.c ?? 0)}</b>`,
+      `Pending jobs: <b>${Number(jobs?.c ?? 0)}</b>`,
+      `Runtimes online: <b>${Number(workers?.c ?? 0)}</b></blockquote>`,
+    ].join('\n');
+    if (api?.editMessageText) {
+      await api.editMessageText({ chat_id: chatId, message_id: messageId, text, parse_mode: 'HTML' });
+    } else if (api?.sendMessage) {
+      await api.sendMessage({ chat_id: chatId, text, parse_mode: 'HTML' });
+    }
+    await answer();
+    return { ok: true, action: 'bot_stats_sudo' };
+  }
+
+  // --- Queued list + per-track delete (mirrors tools/mod.rs "GetQueued" / "qdel") ---
+  if (data.startsWith('GetQueued ')) {
+    const [cplay, vidid] = data.slice('GetQueued '.length).split('|');
+    const tracks = db?.all
+      ? await db.all('SELECT track_id, title, duration_sec, requested_by_name AS requested_by FROM queues WHERE chat_id = ? ORDER BY position ASC LIMIT 15', [chatId])
+      : [];
+    if (!tracks.length) {
+      await answer(t('queue_empty'), true);
+      return { ok: true, action: 'GetQueued', queued: 0 };
+    }
+    const lines = [`<b>Queued Tracks</b> — ${tracks.length}`];
+    tracks.forEach((track, idx) => {
+      const marker = idx === 0 ? '▶️' : '•';
+      lines.push(`${marker} <b>${idx + 1}.</b> ${track.title} <code>[${track.duration_sec ?? 0}s]</code> — ${track.requested_by ?? 'Unknown'}`);
+    });
+    const buttons = tracks.slice(1, 6).map((track, idx) => ([{
+      text: `Remove ${idx + 2}`,
+      callback_data: `qdel ${idx + 1}|${cplay}`,
+      style: 'danger',
+    }]));
+    buttons.push([{ text: 'Back', callback_data: `queue_back_timer ${cplay}`, style: 'primary' }]);
+    if (api?.editMessageText) {
+      await api.editMessageText({
+        chat_id: chatId,
+        message_id: messageId,
+        text: lines.join('\n'),
+        parse_mode: 'HTML',
+        reply_markup: { inline_keyboard: buttons },
+      });
+    }
+    await answer();
+    return { ok: true, action: 'GetQueued', queued: tracks.length, vidid };
+  }
+
+  if (data.startsWith('qdel ')) {
+    const [idxRaw, cplay] = data.slice('qdel '.length).split('|');
+    const idx = Number(idxRaw);
+    const rows = db?.all
+      ? await db.all('SELECT track_id FROM queues WHERE chat_id = ? ORDER BY position ASC LIMIT 16', [chatId])
+      : [];
+    const victim = rows[idx];
+    if (!victim) {
+      await answer(t('queue_empty'), true);
+      return { ok: false, action: 'qdel', error: 'not_found' };
+    }
+    if (db?.run) {
+      await db.run('DELETE FROM queues WHERE chat_id = ? AND track_id = ?', [chatId, victim.track_id]);
+    }
+    await answer(t('track_removed'));
+    return { ok: true, action: 'qdel', removed: victim.track_id, cplay };
+  }
+
   // --- Settings info-alert buttons (exact src/utils/inline.rs callbacks) ---
   const infoAlerts = {
     SEARCHANSWER: 'Direct plays directly; Inline uses inline search results.',

@@ -1,5 +1,8 @@
 # Chisa — Telegram UI & Callback Inventory
 
+_References to `src/...`, `strings/...` and `src/utils/inline.rs` point at the upstream
+`Beasgohan-code/Multi-MusicBot` repository at commit `b12a894` — not at this repo._
+
 ## 1. Public Start Panel (`/start`)
 - Media: `START_VIDEO_URL` (MP4, cached `file_id`) or `START_IMG_URL` fallback.
 - Caption: Localized greeting + Chisa tagline + expandable feature `<blockquote>`.
@@ -31,8 +34,20 @@
 ## 4. Callback Data Namespaces
 All callback identifiers preserved verbatim in `tgcloud/handlers/callback_query.js`:
 - Player transport: `player:pause`, `player:resume`, `player:skip`, `player:replay`, `player:stop`, `player:progress`, `player:autoplay`, `player:playlist`, `player:controls`, `player:suggestions`, `player:queue`, `player:close`
-- Navigation & Help: `help_menu`, `help_cat:<key>`, `lang_menu`, `lang_set:<code>`, `settings_back`, `close`
-- Confirmations (requester/chat/TTL-bound): `unfilterall:confirm:<token>`, `unfilterall:cancel:<token>`, `global:confirm:<token>`, `global:cancel:<token>`
+- Navigation & Help: `help_menu`, `help_cat:<key>`, `lang_menu`, `languages:<code>`, `settings_back`, `settingsback_helper`, `close`
+- Settings & quality: `AQ`, `VQ`, `AU`, `LG`, `PM`, `CM`, `IP`, `MODECHANGE`, `CHANNELMODECHANGE`, `PLAYTYPECHANGE`, `CLEANMODE`, `COMMANDELMODE`, `INSTANTPLAYCHANGE`, `AUTH`, `AUTHLIST`
+- Info alerts: `SEARCHANSWER`, `AUTHANSWER`, `PLAYTYPEANSWER`, `CMANSWER`, `COMMANDANSWER`, `INSTANTPLAYANSWER`
+- Quality pickers: `LOW`, `MEDIUM`, `HIGH`, `STUDIO`, `SD_360p`, `SD_480p`, `HD_720p`, `FHD_1080p`, `QHD_2K`, `UHD_4K`
+- Stats: `TopOverall`, `bot_stats_sudo`, `TOPMARKUPGET`, `GetStatsNow <tab>|Global`, `GlobalStats`
+- Queue: `GetQueued <cplay>|<vidid>`, `qdel <index>|<cplay>`, `queue_back_timer <cplay>`, `AutoplayToggle|<chat_id>`
+
+Verified by `tests/callback_ui.test.mjs`: every `callback_data` emitted by every keyboard
+builder in `tgcloud/lib/ui.js` is dispatched by `tgcloud/handlers/callback_query.js`
+(no `unknown_callback` path is reachable from a rendered button).
+
+> The `confirmations` table exists in `tgcloud/schema.js` but is currently unused:
+> the upstream bot confirms destructive actions through MongoDB write acks, not
+> through callback tokens, so no `:confirm:` callbacks exist.
 
 ## 5. Premium Emoji & Compatibility Mode
 - Default: `PREMIUM_EMOJIS=true` (promotes known emoji in shared HTML templates using Fiona's pinned packs: Summon, Rijif, News, Nyxa, Base).

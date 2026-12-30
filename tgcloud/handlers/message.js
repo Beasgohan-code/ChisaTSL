@@ -20,6 +20,22 @@ import { enforceMessage } from '../lib/enforcement.js';
 
 const ADMIN_STATUSES = new Set(['creator', 'administrator']);
 
+/** Render seconds as the compact `2d 4h 12m` uptime label Chisa shows. */
+function formatUptime(totalSeconds) {
+  const seconds = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+  const units = [['d', 86400], ['h', 3600], ['m', 60], ['s', 1]];
+  const parts = [];
+  let rest = seconds;
+  for (const [suffix, size] of units) {
+    const value = Math.floor(rest / size);
+    if (value) {
+      parts.push(`${value}${suffix}`);
+      rest -= value * size;
+    }
+  }
+  return parts.join(' ') || '0m';
+}
+
 async function resolveIsAdmin(api, message, userId) {
   if (!isGroupChat(message)) return false;
   const chatId = message.chat?.id;
@@ -193,13 +209,9 @@ export default async function handleMessage(message, ctx = {}) {
 
     case 'ping': {
       const card = buildPingCard({
-        botName: ctx.botName || 'Chisa',
-        uptimeSec: Number(ctx.uptimeSec ?? 0),
-        pingMs: Number(ctx.pingMs ?? 0),
-        workers: Number(ctx.workers ?? 0),
-        activeCalls: Number(ctx.activeCalls ?? 0),
-        chats: Number(ctx.chats ?? 0),
-        users: Number(ctx.users ?? 0),
+        latencyMs: Number(ctx.pingMs ?? ctx.latencyMs ?? 0),
+        uptimeLabel: ctx.uptimeLabel || formatUptime(ctx.uptimeSec),
+        hostMemPct: ctx.hostMemPct ?? null,
       });
       if (api?.sendMessage) {
         await api.sendMessage({ chat_id: chatId, text: card, parse_mode: 'HTML' });
@@ -212,10 +224,12 @@ export default async function handleMessage(message, ctx = {}) {
       const users = db?.get ? await db.get('SELECT COUNT(*) AS c FROM users') : null;
       const chats = db?.get ? await db.get('SELECT COUNT(*) AS c FROM chats') : null;
       const sessions = db?.get ? await db.get("SELECT COUNT(*) AS c FROM playback_sessions WHERE status = 'playing'") : null;
+      const tracks = db?.get ? await db.get('SELECT COUNT(*) AS c FROM queues') : null;
       const card = buildStatsCard({
         users: Number(users?.c ?? 0),
         chats: Number(chats?.c ?? 0),
-        activeCalls: Number(sessions?.c ?? 0),
+        tracks: Number(tracks?.c ?? 0),
+        activeSessions: Number(sessions?.c ?? 0),
       });
       if (api?.sendMessage) {
         await api.sendMessage({

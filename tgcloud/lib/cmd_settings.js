@@ -257,7 +257,7 @@ const TOGGLE_KEYS = Object.freeze({
   nsfwunfree: 'nsfw_free',
   biofree: 'bio_free',
   biounfree: 'bio_free',
-  raid: 'raid_shield',
+  raid: 'raid_enabled',
   joinrequest: 'join_request_shield',
   lockdown: 'lockdown',
 });
