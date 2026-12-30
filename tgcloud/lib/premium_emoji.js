@@ -596,15 +596,21 @@ export function promoteMode(input, premium = premiumEnabled()) {
     if (protectedDepth === 0) {
       const match = GLYPH_MATCHERS.find((entry) => entry.id && rest.startsWith(entry.glyph));
       if (match) {
-        output += `<tg-emoji emoji-id="${fionaId(match.glyph) || match.id}">${match.glyph}</tg-emoji>`;
-        rest = rest.slice(match.glyph.length);
-        continue;
-      }
-      // Try glyphs with an optional variation selector already consumed.
-      const alt = GLYPH_MATCHERS.find((entry) => entry.id && rest.startsWith(entry.glyph + '\uFE0F'));
-      if (alt) {
-        output += `<tg-emoji emoji-id="${fionaId(alt.glyph) || alt.id}">${alt.glyph}\uFE0F</tg-emoji>`;
-        rest = rest.slice(alt.glyph.length + 1);
+        // Consume an optional variation selector as part of the matched glyph.
+        let length = match.glyph.length;
+        if (rest[length] === '\uFE0F') length += 1;
+        const actual = rest.slice(0, length);
+        // Never split an unrecognized skin-tone / ZWJ sequence into a custom
+        // emoji plus stray modifiers — keep the composed sequence verbatim.
+        const next = [...rest.slice(length)][0];
+        if (next === '\u200D' || isSkinTone(next)) {
+          const end = length + consumeModifiers(rest.slice(length));
+          output += rest.slice(0, end);
+          rest = rest.slice(end);
+          continue;
+        }
+        output += `<tg-emoji emoji-id="${fionaId(match.glyph) || match.id}">${actual}</tg-emoji>`;
+        rest = rest.slice(length);
         continue;
       }
     }
@@ -612,6 +618,30 @@ export function promoteMode(input, premium = premiumEnabled()) {
     rest = rest.slice(1);
   }
   return output;
+}
+
+function isSkinTone(ch) {
+  return typeof ch === 'string' && ch.length > 0 && ch >= '\u{1F3FB}' && ch <= '\u{1F3FF}';
+}
+
+/**
+ * `promote_mode`'s joined-sequence scan: consume variation selectors, skin-tone
+ * modifiers and `ZWJ + base` pairs so composed emoji stay plain text.
+ */
+function consumeModifiers(text) {
+  const chars = [...text];
+  let index = 0;
+  while (index < chars.length) {
+    const ch = chars[index];
+    if (ch === '\uFE0F' || isSkinTone(ch)) {
+      index += 1;
+    } else if (ch === '\u200D') {
+      index += 2;
+    } else {
+      break;
+    }
+  }
+  return chars.slice(0, Math.min(index, chars.length)).join('').length;
 }
 
 function findTagEnd(text) {

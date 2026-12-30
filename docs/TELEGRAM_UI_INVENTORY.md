@@ -35,6 +35,14 @@ Last verified: 40 tests green (`npm test`), `node scripts/audit_replies.mjs` →
 
 - `PREMIUM_EMOJIS=true` (default) promotes known glyphs to `<tg-emoji emoji-id="…">`;
   `false` strips the wrappers (`normalizeEmojiHtmlMode`) — no other formatting changes.
+- Promotion consumes a trailing variation selector (`▶️` → one `<tg-emoji>`, never a
+  stray `\uFE0F` after the tag), leaves `<tg-emoji>`/`<code>`/`<pre>` contents verbatim,
+  and preserves unknown skin-tone/ZWJ sequences as plain text instead of splitting them.
+- `truncate_html` runs `normalize → promote → blockquote_html → token-truncate`, so even
+  short captions are blockquote-wrapped and closers/ellipsis are budgeted inside the
+  limit; entities and astral characters are never split. `tests/rich_render.test.mjs`
+  pins `fmt_secs`, `xeno_bar`, `pbtn*`, compaction, title linking, promotion, and
+  truncation, plus `tr`/`trf`/`t` locale fallback.
 - Every button icon uses `emoji_id(key)` (Fiona ID first, then the configured ID),
   which is what upstream `pbtn` sends.
 
