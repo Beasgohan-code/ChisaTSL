@@ -60,7 +60,7 @@ const CATEGORY = Object.freeze({
   start: 'core', help: 'core', ping: 'core', stats: 'core', gstats: 'core',
   lang: 'core', settings: 'core', privacy: 'core', botperms: 'core',
   playlist: 'playlists', addplaylist: 'playlists', delplaylist: 'playlists',
-  playplaylist: 'playlists', renameplaylist: 'playlists',
+  playplaylist: 'playlists',
   play: 'play', playforce: 'play', cplay: 'play', cplayforce: 'play',
   stream: 'play', cstream: 'play', streamforce: 'play', cstreamforce: 'play',
   song: 'play', lyrics: 'play', radio: 'play', channelplay: 'play',

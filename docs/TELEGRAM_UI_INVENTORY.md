@@ -126,6 +126,16 @@ Keyboard = `rich_panels::main_rows`, **6 rows**, labels from `panel_btn_*` /
 | 5 | `ᴍᴇɴᴜ` → `PanelMarkup <vidid>\|<chat>`, `sᴜɢɢᴇsᴛ` → `GetSuggestions\|<chat>` |
 | 6 | `ǫᴜᴇᴜᴇ` → `GetQueued g\|<vidid>`, `ᴄʟᴏsᴇ` → `close` |
 
+The `ᴘʟᴀʏʟɪsᴛ` button answers `admin_playlist_added` / `admin_playlist_already`
+(`admins/mod.rs:619`), storing into the same flat per-user list as `/addplaylist`.
+
+`/playlist` sends `playlist_title` (`QUEUE_LIST` + count) followed by up to 30
+`<b>N.</b> title <code>[vidid]</code>` rows, `playlist_more` for the remainder and
+`playlist_delete_hint`; an empty list sends `playlist_empty`. Its keyboard is upstream
+`playlist_keyboard` (`play/mod.rs:1014`): `ᴘʟᴀʏ ᴀᴜᴅɪᴏ` → `plplay a`, `ᴘʟᴀʏ ᴠɪᴅᴇᴏ` → `plplay v`,
+`CLOSE_BUTTON` → `close`. `plplay a` / `plplay v` answer
+`playlist_loading_alert` and enqueue `runtime.play_playlist` for the caller's list.
+
 Controls menu = `rich_panels::menu_pages_rows`, 3 pages, nav row
 `ᴘʀᴇᴠ` → `Pages Back|<page>|<vidid>|<chat>`, `ʙᴀᴄᴋ` (HOME icon) →
 `MainMarkup <vidid>|<chat>`, `ɴᴇxᴛ` → `Pages Forw|<page>|<vidid>|<chat>`:
@@ -383,6 +393,7 @@ Transport accepted`, `#Playback_Not_Accepted`, `#Voice_Released`, `#Voice_Action
 - Language: `LG`, `languages:<code>`
 - Player: `GetTimer`, `ADMIN <Pp|Skip|Replay|Stop|Mute|Unmute|Shuffle|Loop|1..4>|<chat>`,
   `VSkip|<chat>`, `add_playlist <vidid>`, `AutoplayToggle|<chat>`,
+  `plplay a`, `plplay v`,
   `PanelMarkup <vidid>|<chat>`, `MainMarkup <vidid>|<chat>`,
   `Pages Back|<page>|<vidid>|<chat>`, `Pages Forw|<page>|<vidid>|<chat>`,
   `GetSuggestions|<chat>`, `GetQueued <cplay>|<vidid>`, `qdel <i>|<cplay>`,

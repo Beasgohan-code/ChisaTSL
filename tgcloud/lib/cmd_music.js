@@ -10,8 +10,7 @@
 import { usage } from './cmd_helpers.js';
 import { addDj, removeDj, listDjs, setDjMode, isDjModeEnabled } from './dj.js';
 import {
-  createPlaylist, listPlaylists, deletePlaylist, renamePlaylist,
-  addTrackToPlaylist, getPlaylistTracks,
+  addToPlaylist, clearPlaylist, getPlaylist, parsePlaylistDeleteArg, removeFromPlaylist,
 } from './playlists.js';
 
 const PLAY_FAMILY = new Set(['play', 'playforce', 'cplay', 'cplayforce', 'stream', 'cstream', 'streamforce', 'cstreamforce']);
@@ -83,46 +82,134 @@ export async function handleQueue(ctx) {
   return {
     ok: true,
     action: 'queue',
-    position: session?.position ?? 0,
+    position: Number(rows[0]?.position ?? 0),
     playing: (session?.status ?? 'idle') === 'playing',
     total: rows.length,
     tracks: rows,
   };
 }
 
+/** Queue head — upstream `state.queue.current(chat_id)`. */
+async function currentTrack(ctx) {
+  if (!ctx.db?.get) return null;
+  const row = await ctx.db.get(
+    'SELECT track_id, title FROM queues WHERE chat_id = ? ORDER BY position ASC LIMIT 1',
+    [ctx.chatId],
+  );
+  return row ? { vidid: String(row.track_id), title: String(row.title ?? '') } : null;
+}
+
+const YT_ID = /^[A-Za-z0-9_-]{6,20}$/;
+
+/** Pull a video id out of a bare id or any YouTube-shaped URL. */
+export function playlistVidId(arg) {
+  const raw = String(arg ?? '').trim();
+  if (!raw) return '';
+  if (raw.includes('watch?v=')) return raw.slice(raw.lastIndexOf('watch?v=') + 8).split(/[&?#]/)[0].trim();
+  const short = raw.match(/youtu\.be\/([A-Za-z0-9_-]{6,20})/);
+  if (short) return short[1];
+  return YT_ID.test(raw) ? raw : '';
+}
+
+/**
+ * `/playlist`, `/addplaylist`, `/deleteplaylist|/delplaylist`, `/playplaylist|
+ * /vplayplaylist` — `play::handle_playlist_command` and `play_own_playlist`
+ * (`src/plugins/play/mod.rs:1024`). The store is the flat upstream per-user
+ * `(vidid, title)` list.
+ */
 export async function handlePlaylistFamily(ctx) {
   switch (ctx.canonical) {
     case 'playlist': {
-      const page = await listPlaylists(ctx.db, ctx.userId, { page: 1, pageSize: 8 });
-      return { ok: true, action: 'playlist', total: page.total, items: page.items };
+      const items = await getPlaylist(ctx.db, ctx.userId);
+      return { ok: true, action: 'playlist', total: items.length, items };
     }
     case 'addplaylist': {
-      const name = ctx.args.trim();
-      if (!name) return usage('addplaylist', 'addplaylist <name>');
-      return createPlaylist(ctx.db, ctx.userId, name);
+      const vidid = playlistVidId(ctx.args) || (await currentTrack(ctx))?.vidid || '';
+      if (!vidid) {
+        return {
+          ok: false,
+          action: 'addplaylist',
+          error: 'usage',
+          expected: 'addplaylist <youtube link|video id>',
+        };
+      }
+      const track = await currentTrack(ctx);
+      const title = track?.vidid === vidid ? track.title : vidid;
+      const res = await addToPlaylist(ctx.db, ctx.userId, vidid, title);
+      return { ok: true, action: 'addplaylist', added: res.added, vidid, title };
     }
-    case 'delplaylist': {
-      const id = Number(ctx.args.trim().split(/\s+/)[0]);
-      if (!Number.isFinite(id) || id <= 0) return usage('delplaylist', 'delplaylist <id>');
-      return deletePlaylist(ctx.db, ctx.userId, id);
+    case 'delplaylist':
+    case 'deleteplaylist': {
+      const list = await getPlaylist(ctx.db, ctx.userId);
+      if (!list.length) return { ok: true, action: 'delplaylist', state: 'empty' };
+      const parsed = parsePlaylistDeleteArg(ctx.args);
+      if (parsed.kind === 'usage') return { ok: false, action: 'delplaylist', error: 'usage' };
+      if (parsed.kind === 'all') {
+        const res = await clearPlaylist(ctx.db, ctx.userId);
+        return { ok: true, action: 'delplaylist', state: 'deleted_all', deleted: res.deleted };
+      }
+      if (parsed.kind === 'index') {
+        const entry = list[parsed.index - 1];
+        if (!entry) {
+          return {
+            ok: false,
+            action: 'delplaylist',
+            state: 'no_song_number',
+            index: parsed.index,
+            total: list.length,
+          };
+        }
+        const res = await removeFromPlaylist(ctx.db, ctx.userId, entry.vidid);
+        return res.removed
+          ? { ok: true, action: 'delplaylist', state: 'removed', title: entry.title, vidid: entry.vidid }
+          : { ok: false, action: 'delplaylist', state: 'song_not_found' };
+      }
+      const res = await removeFromPlaylist(ctx.db, ctx.userId, parsed.vidid);
+      return res.removed
+        ? { ok: true, action: 'delplaylist', state: 'removed_song', vidid: parsed.vidid }
+        : { ok: false, action: 'delplaylist', state: 'vid_not_found' };
     }
     case 'playplaylist': {
-      const id = Number(ctx.args.trim().split(/\s+/)[0]);
-      if (!Number.isFinite(id) || id <= 0) return usage('playplaylist', 'playplaylist <id>');
-      const tracks = await getPlaylistTracks(ctx.db, id);
-      if (!tracks.length) return { ok: false, action: 'playplaylist', error: 'empty_playlist' };
+      const video = /^v/i.test(String(ctx.raw ?? ''));
+      const isGroup = String(ctx.message?.chat?.type ?? '').includes('group') ||
+        String(ctx.message?.chat?.type ?? '') === 'supergroup';
+      if (!isGroup) return { ok: false, action: 'playplaylist', state: 'group_only' };
+      const modeRow = await ctx.db?.get?.(
+        'SELECT value FROM chat_settings WHERE chat_id = ? AND key = ?',
+        [ctx.chatId, 'play_mode'],
+      );
+      const playMode = modeRow?.value ?? 'everyone';
+      const isDj = ctx.db?.get
+        ? await ctx.db.get('SELECT user_id FROM dj_roles WHERE chat_id = ? AND user_id = ?', [ctx.chatId, ctx.userId])
+        : null;
+      if (playMode === 'admins' && !ctx.isAdmin) {
+        return { ok: false, action: 'playplaylist', state: 'admins_only' };
+      }
+      if (playMode === 'dj' && !ctx.isAdmin && !isDj) {
+        return { ok: false, action: 'playplaylist', state: 'admins_only' };
+      }
+      if (video) {
+        const vmode = await ctx.db?.get?.(
+          "SELECT value FROM chat_settings WHERE chat_id = 0 AND key = 'videomode'",
+        );
+        if (vmode && vmode.value === 'false') {
+          return { ok: false, action: 'playplaylist', state: 'videomode_disabled' };
+        }
+      }
+      const list = await getPlaylist(ctx.db, ctx.userId);
+      if (!list.length) return { ok: false, action: 'playplaylist', state: 'empty' };
       const job = await ctx.enqueueJob('runtime.play_playlist', {
-        playlist_id: id,
-        tracks: tracks.map((t) => t.title),
-        media_mode: ctx.raw?.startsWith('v') ? 'video' : 'audio',
+        tracks: list.map((t) => ({ vidid: t.vidid, title: t.title })),
+        media_mode: video ? 'video' : 'audio',
+        requested_by: ctx.userId,
       });
-      return { ok: true, action: 'playplaylist', playlist_id: id, job_id: job.job_id, queued: tracks.length };
-    }
-    case 'renameplaylist': {
-      const [id, ...rest] = ctx.args.trim().split(/\s+/);
-      const name = rest.join(' ');
-      if (!Number.isFinite(Number(id)) || !name) return usage('renameplaylist', 'renameplaylist <id> <name>');
-      return renamePlaylist(ctx.db, ctx.userId, Number(id), name);
+      return {
+        ok: true,
+        action: 'playplaylist',
+        job_id: job.job_id,
+        queued: list.length,
+        media_mode: video ? 'video' : 'audio',
+      };
     }
     default:
       return { ok: false, action: ctx.canonical, error: 'unknown' };
@@ -350,7 +437,6 @@ export const MUSIC_COMMANDS = Object.freeze({
   addplaylist: handlePlaylistFamily,
   delplaylist: handlePlaylistFamily,
   playplaylist: handlePlaylistFamily,
-  renameplaylist: handlePlaylistFamily,
   dj: handleDj,
   djauto: handleDj,
   playmode: handlePlaymode,

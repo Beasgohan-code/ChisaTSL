@@ -216,28 +216,12 @@ export const TABLES_SQL = [
     used INTEGER NOT NULL DEFAULT 0
   );`,
 
-  // Named Playlists & Track Items (non-destructive migration)
-  `CREATE TABLE IF NOT EXISTS user_playlists (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL,
-    name TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL,
-    UNIQUE (user_id, name)
-  );`,
-  `CREATE INDEX IF NOT EXISTS idx_user_playlists_owner ON user_playlists (user_id);`,
+  // Legacy named playlists: upstream keeps one flat `(vidid, title)` list per
+  // user in `playlists`, so the invented tables are dropped on sight.
+  `DROP TABLE IF EXISTS playlist_tracks;`,
+  `DROP TABLE IF EXISTS user_playlists;`,
 
-  `CREATE TABLE IF NOT EXISTS playlist_tracks (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    playlist_id INTEGER NOT NULL,
-    position INTEGER NOT NULL,
-    track_id TEXT NOT NULL,
-    title TEXT NOT NULL,
-    duration_sec INTEGER,
-    source TEXT NOT NULL DEFAULT 'youtube',
-    added_at INTEGER NOT NULL
-  );`,
-  `CREATE INDEX IF NOT EXISTS idx_playlist_tracks_pid_pos ON playlist_tracks (playlist_id, position);`,
+  `CREATE INDEX IF NOT EXISTS idx_playlists_owner ON playlists (user_id, created_at);`,
 
   // Per-group DJ Roles
   `CREATE TABLE IF NOT EXISTS dj_roles (

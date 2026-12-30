@@ -22,10 +22,10 @@ Extracted from `src/core/database/mod.rs`:
 
 In **Telegram Serverless (`tgcloud/schema.js`)**, we consolidate the 43 MongoDB collections into normalized, indexed SQLite tables:
 
-**Implemented: 40 tables in `tgcloud/schema.js`** (verified by `tests/command_parity.test.mjs`):
+**Implemented: 38 tables in `tgcloud/schema.js`** (verified by `tests/command_parity.test.mjs`):
 
 - Identity & chats: `users`, `chats`, `chat_settings`
-- Playback: `playback_sessions`, `queues`, `playlists`, `user_playlists`, `playlist_tracks`, `dj_roles`
+- Playback: `playback_sessions`, `queues`, `playlists`, `dj_roles`
 - Dispatch: `jobs`, `runtime_registry`, `processed_updates`
 - Guardian: `guardian_settings`, `guardian_permits`, `guardian_jobs`
 - Moderation: `chat_locks`, `chat_warns`, `chat_blacklist_words`, `chat_blacklist_stickers`, `approved_users`, `disabled_commands`
@@ -40,7 +40,7 @@ Mapping of the 43 legacy collections to these tables (one MongoDB collection →
 
 | Legacy collection | ChisaTSL target |
 | --- | --- |
-| `playlist` | `playlists` + `playlist_tracks` |
+| `playlist` | `playlists` (`user_id`, `track_id` = video id, `title`) |
 | `tgusersdb` | `users` |
 | `chats` | `chats` |
 | `blacklistChat` | `blacklisted_chats` |

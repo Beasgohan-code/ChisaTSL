@@ -4,13 +4,11 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { applySchema, createSqliteAdapter } from '../tgcloud/lib/db.js';
 import {
-  createPlaylist,
-  listPlaylists,
-  renamePlaylist,
-  deletePlaylist,
-  addTrackToPlaylist,
-  removeTrackFromPlaylist,
-  getPlaylistTracks,
+  addToPlaylist,
+  clearPlaylist,
+  getPlaylist,
+  parsePlaylistDeleteArg,
+  removeFromPlaylist,
 } from '../tgcloud/lib/playlists.js';
 import {
   addDj,
@@ -27,49 +25,45 @@ async function setupDb() {
   return db;
 }
 
-test('playlist CRUD, pagination, track management, and ownership enforcement', async () => {
+test('per-user playlists keep the upstream (vidid, title) list', async () => {
   const db = await setupDb();
   const alice = 1001;
   const bob = 1002;
 
-  const created = await createPlaylist(db, alice, 'Road Trip');
-  assert.equal(created.ok, true);
-  assert.equal(created.name, 'Road Trip');
+  assert.deepEqual(await getPlaylist(db, alice), []);
 
-  const dup = await createPlaylist(db, alice, 'Road Trip');
-  assert.equal(dup.ok, false);
-  assert.equal(dup.error, 'playlist_exists');
+  assert.equal((await addToPlaylist(db, alice, 'dQw4w9WgXcQ', 'Never Gonna Give You Up')).added, true);
+  assert.equal((await addToPlaylist(db, alice, 'abc123XYZ', 'Track B')).added, true);
+  // Re-adding the same video id is refused, exactly like `add_to_playlist`.
+  assert.equal((await addToPlaylist(db, alice, 'dQw4w9WgXcQ', 'Same again')).added, false);
 
-  // Bob cannot rename or delete Alice's playlist
-  const bobRename = await renamePlaylist(db, bob, created.id, 'Stolen');
-  assert.equal(bobRename.ok, false);
-  const bobDelete = await deletePlaylist(db, bob, created.id);
-  assert.equal(bobDelete.ok, false);
+  const list = await getPlaylist(db, alice);
+  assert.deepEqual(list.map((item) => item.vidid), ['dQw4w9WgXcQ', 'abc123XYZ']);
+  assert.equal(list[0].title, 'Never Gonna Give You Up');
 
-  // Alice renames and adds tracks
-  const renamed = await renamePlaylist(db, alice, created.id, 'Night Drive');
-  assert.equal(renamed.ok, true);
-  const t1 = await addTrackToPlaylist(db, alice, created.id, { track_id: 'a1', title: 'Track A', duration_sec: 180 });
-  const t2 = await addTrackToPlaylist(db, alice, created.id, { track_id: 'b2', title: 'Track B', duration_sec: 210 });
-  assert.equal(t1.position, 1);
-  assert.equal(t2.position, 2);
+  // Lists are per user.
+  assert.deepEqual(await getPlaylist(db, bob), []);
 
-  // Remove first track
-  const rm = await removeTrackFromPlaylist(db, alice, created.id, t1.id);
-  assert.equal(rm.ok, true);
-  const tracks = await getPlaylistTracks(db, created.id);
-  assert.equal(tracks.length, 1);
-  assert.equal(tracks[0].title, 'Track B');
+  assert.equal((await removeFromPlaylist(db, alice, 'dQw4w9WgXcQ')).removed, true);
+  assert.equal((await removeFromPlaylist(db, alice, 'missing')).removed, false);
+  assert.deepEqual((await getPlaylist(db, alice)).map((item) => item.vidid), ['abc123XYZ']);
 
-  // Paginated list
-  const page = await listPlaylists(db, alice, { page: 1, pageSize: 5 });
-  assert.equal(page.total, 1);
-  assert.equal(page.items[0].name, 'Night Drive');
+  assert.equal((await clearPlaylist(db, alice)).deleted, 1);
+  assert.deepEqual(await getPlaylist(db, alice), []);
+});
 
-  // Delete cleans up tracks
-  const del = await deletePlaylist(db, alice, created.id);
-  assert.equal(del.ok, true);
-  assert.equal((await getPlaylistTracks(db, created.id)).length, 0);
+test('parse_playlist_delete_arg mirrors the upstream parser', () => {
+  assert.deepEqual(parsePlaylistDeleteArg(''), { kind: 'usage' });
+  assert.deepEqual(parsePlaylistDeleteArg('   '), { kind: 'usage' });
+  assert.deepEqual(parsePlaylistDeleteArg('0'), { kind: 'usage' });
+  assert.deepEqual(parsePlaylistDeleteArg('all'), { kind: 'all' });
+  assert.deepEqual(parsePlaylistDeleteArg('WHOLE'), { kind: 'all' });
+  assert.deepEqual(parsePlaylistDeleteArg('3'), { kind: 'index', index: 3 });
+  assert.deepEqual(parsePlaylistDeleteArg('dQw4w9WgXcQ'), { kind: 'vidid', vidid: 'dQw4w9WgXcQ' });
+  assert.deepEqual(
+    parsePlaylistDeleteArg('https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RD123'),
+    { kind: 'vidid', vidid: 'dQw4w9WgXcQ' },
+  );
 });
 
 test('DJ roles and per-group playback authorization', async () => {

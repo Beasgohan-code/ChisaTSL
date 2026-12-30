@@ -8,6 +8,7 @@
  */
 import { tr, trf, tm } from './i18n.js';
 import { escapeHtml, pe } from './premium_emoji.js';
+import { pbtn } from './panels.js';
 
 const ON_OFF = (value, lang) => (value ? tr('manage_on', lang) : tr('manage_off', lang));
 
@@ -157,11 +158,73 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
       return { text: `${header}${rows}`, count: total };
     }
     case 'playlist': {
-      const total = Number(r.total ?? 0);
-      if (!total) return { text: tr('manage_no_notes', lang) };
-      const rows = listText(r.items || [], (item, index) =>
-        `${index + 1}. <b>${escapeHtml(String(item.title ?? 'Unknown').slice(0, 60))}</b>`, '');
-      return { text: rows };
+      // `play::handle_playlist_command` — title, up to 30 numbered rows, "more"
+      // line, delete hint, and the plplay/close keyboard.
+      const items = Array.isArray(r.items) ? r.items : [];
+      if (!items.length) return { text: tr('playlist_empty', lang) };
+      const lines = [trf('playlist_title', lang, [pe('QUEUE_LIST'), items.length])];
+      for (const [index, item] of items.slice(0, 30).entries()) {
+        const title = escapeHtml(String(item.title ?? item.vidid ?? ''));
+        lines.push(`<b>${index + 1}.</b> ${title} <code>[${escapeHtml(String(item.vidid ?? ''))}]</code>`);
+      }
+      if (items.length > 30) lines.push(trf('playlist_more', lang, [items.length - 30]));
+      lines.push(tr('playlist_delete_hint', lang));
+      return {
+        text: lines.join('\n'),
+        markup: {
+          inline_keyboard: [
+            [
+              pbtn(tr('playlist_play_audio_btn', lang), 'plplay a', 'primary', 'PLAY'),
+              pbtn(tr('playlist_play_video_btn', lang), 'plplay v', 'primary', 'PLAY'),
+            ],
+            [pbtn(tr('CLOSE_BUTTON', lang), 'close', 'danger', 'CLOSE')],
+          ],
+        },
+      };
+    }
+    case 'addplaylist': {
+      return {
+        text: r.added
+          ? tm('admin_playlist_added', lang, [escapeHtml(String(r.title ?? r.vidid ?? ''))])
+          : tr('admin_playlist_already', lang),
+      };
+    }
+    case 'delplaylist': {
+      switch (r.state) {
+        case 'empty':
+          return { text: tr('playlist_already_empty', lang) };
+        case 'deleted_all':
+          return { text: trf('playlist_deleted_all', lang, [r.deleted ?? 0]) };
+        case 'removed':
+          return { text: trf('playlist_removed', lang, [escapeHtml(String(r.title ?? ''))]) };
+        case 'removed_song':
+          return { text: tr('playlist_removed_song', lang) };
+        case 'song_not_found':
+          return { text: tr('playlist_song_not_found', lang) };
+        case 'no_song_number':
+          return { text: trf('playlist_no_song_number', lang, [r.index ?? 0, r.total ?? 0]) };
+        case 'vid_not_found':
+          return { text: tr('playlist_vid_not_found', lang) };
+        default:
+          return { text: tr('deleteplaylist_usage', lang) };
+      }
+    }
+    case 'playplaylist': {
+      switch (r.state) {
+        case 'group_only':
+          return { text: tr('playplaylist_group_only', lang) };
+        case 'admins_only':
+          return { text: tr('play_admins_only', lang) };
+        case 'videomode_disabled':
+          return { text: tr('videomode_disabled_playlist', lang) };
+        case 'empty':
+          return { text: tr('playlist_empty_nothing', lang) };
+        default:
+          return {
+            text: `${trf('playlist_queued', lang, [pe('QUEUE_LIST'), r.queued ?? 0,
+              r.media_mode === 'video' ? tr('playlist_queued_video_suffix', lang) : ''])}`,
+          };
+      }
     }
     case 'lyrics':
     case 'song':

@@ -26,7 +26,7 @@ import {
   buildControlsMenuKeyboard,
 } from '../lib/ui.js';
 import { makeJob } from '../lib/jobs.js';
-import { addTrackToPlaylist, listPlaylists } from '../lib/playlists.js';
+import { addToPlaylist, getPlaylist } from '../lib/playlists.js';
 import {
   loadFilterClearRequest,
   deleteFilterSnapshot,
@@ -738,7 +738,9 @@ export default async function handleCallbackQuery(query, ctx = {}) {
   }
 
   if (data.startsWith('add_playlist ')) {
-    const vidid = data.slice('add_playlist '.length);
+    // `admins/mod.rs:619` — title comes from the current track, falling back to
+    // the video id, and the alert is `admin_playlist_added|admin_playlist_already`.
+    const vidid = data.slice('add_playlist '.length).trim();
     const session = db?.get
       ? await db.get('SELECT current_track_json FROM playback_sessions WHERE chat_id = ?', [chatId])
       : null;
@@ -748,20 +750,32 @@ export default async function handleCallbackQuery(query, ctx = {}) {
     } catch {
       track = null;
     }
-    if (!track) {
-      await answer(t('queue_empty'), true);
-      return { ok: false, action: 'add_playlist', error: 'no_current_track', vidid };
+    const title = String(track?.title ?? vidid);
+    const res = await addToPlaylist(db, query.from?.id ?? 0, vidid, title);
+    await answer(
+      res.added
+        ? trf('admin_playlist_added', lang, [title])
+        : tr('admin_playlist_already', lang),
+      !res.added,
+    );
+    return { ok: true, action: 'add_playlist', vidid, added: res.added };
+  }
+
+  if (data === 'plplay a' || data === 'plplay v') {
+    // `playlist_keyboard` buttons — same flow as `/playplaylist` / `/vplayplaylist`.
+    const uid = query.from?.id ?? 0;
+    const video = data.endsWith('v');
+    const list = await getPlaylist(db, uid);
+    await answer(tr('playlist_loading_alert', lang));
+    if (!list.length) {
+      return { ok: false, action: 'plplay', state: 'empty' };
     }
-    const page = await listPlaylists(db, query.from?.id ?? 0, { page: 1, pageSize: 1 });
-    let playlist = page.items?.[0];
-    if (!playlist) {
-      const { createPlaylist } = await import('../lib/playlists.js');
-      const created = await createPlaylist(db, query.from?.id ?? 0, 'Saved');
-      playlist = { playlist_id: created.playlist_id ?? created.id };
-    }
-    const added = await addTrackToPlaylist(db, query.from?.id ?? 0, playlist.playlist_id, track);
-    await answer('Saved to playlist');
-    return { ok: true, action: 'add_playlist', vidid, playlist_id: playlist.playlist_id, added };
+    const job = await enqueuePanelJob('runtime.play_playlist', {
+      tracks: list.map((item) => ({ vidid: item.vidid, title: item.title })),
+      media_mode: video ? 'video' : 'audio',
+      requested_by: uid,
+    });
+    return { ok: true, action: 'plplay', job_id: job.job_id, queued: list.length };
   }
 
   // `PanelMarkup <vidid>|<chat>` → 3-page controls menu, page 0.

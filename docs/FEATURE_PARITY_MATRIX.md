@@ -6,7 +6,7 @@ Every feature from `Beasgohan-code/Multi-MusicBot` (`b12a894`, branch `arena/2a8
 
 Status Legend: **Working** | **Partially working** | **Broken** | **Missing** | **Unverified**
 
-Evidence for every row below comes from `node --test tests/*.test.mjs` (103 tests) on real `node:sqlite`, plus `node scripts/audit_replies.mjs` (502 dispatches, 0 silent). Anything that needs a live bot token, a live voice chat or FFmpeg is labelled **Unverified** — it has never been run against Telegram from this sandbox.
+Evidence for every row below comes from `node --test tests/*.test.mjs` (109 tests) on real `node:sqlite`, plus `node scripts/audit_replies.mjs` (502 dispatches, 0 silent). Anything that needs a live bot token, a live voice chat or FFmpeg is labelled **Unverified** — it has never been run against Telegram from this sandbox.
 
 ## 1. Command surface
 
@@ -34,7 +34,7 @@ Per-command tables (scope + aliases + handler) live in `docs/COMMAND_INVENTORY.m
 | Music | `/play`, `/vplay`, `/cplay`, `/playforce`, `/stream` families | `src/plugins/play/mod.rs` | **Working** (enqueues signed runtime jobs; live VC playback **Unverified**) | `lib/cmd_music.js` + `tasks/runtime_dispatch.js` |
 | Music | Queue, `pause`/`resume`/`skip`/`stop`/`seek`/`seekback`/`loop`/`shuffle`/`voteskip` | `src/plugins/admins/mod.rs` | **Working** | `lib/cmd_music.js` + `lib/queue.js` |
 | Music | `playmode`, `instantplay`, `videomode`, `set_video_limit`, `autoplay` | `src/plugins/play/mod.rs` | **Working** | `lib/cmd_music.js` |
-| Music | Playlists (`playlist`, `addplaylist`, `delplaylist`, `playplaylist`) | `src/core/database/mod.rs` | **Working** | `lib/playlists.js` |
+| Music | Playlists (`playlist`, `addplaylist`, `delplaylist`, `playplaylist`) — flat per-user `(vidid, title)` list, `/playlist` card with `plplay a`/`plplay v`/`close`, delete by number/video-id/all | `src/plugins/play/mod.rs`, `src/core/database/mod.rs` | **Working** | `lib/playlists.js`, `lib/replies.js` |
 | Music | `radio` / `streamstation` / `radioplayforce` | `src/plugins/play/mod.rs` | **Working** (job dispatch) | `lib/cmd_music.js` |
 | Music | `song`, `lyrics`, `lyricson/off/lang/get`, `hot`, `identify`, `persona`, `ai`, `chatbot`, `dj`, `djauto` | `src/plugins/tools/mod.rs` | **Working** (job dispatch / SQLite) | `lib/cmd_music.js` |
 | Music | Voice-chat join/leave, PCM/WebRTC streaming | `src/core/voice/mod.rs` | **Unverified live** — needs the persistent Rust runtime | External runtime (`POST /v1/jobs` → `endpoints/runtime_event.js`) |
@@ -71,7 +71,7 @@ Per-command tables (scope + aliases + handler) live in `docs/COMMAND_INVENTORY.m
 | Concern | Legacy Rust bot | ChisaTSL |
 | --- | --- | --- |
 | Process lifetime | Always-on Tokio process | Ephemeral V8 isolates per update |
-| Storage | MongoDB (`queen`, 43 collections) | Built-in SQLite (`tgcloud/schema.js`, 40 tables) |
+| Storage | MongoDB (`queen`, 43 collections) | Built-in SQLite (`tgcloud/schema.js`, 38 tables) |
 | Voice chat | In-process `tgcalls` userbot | Signed jobs to a persistent runtime (`2026-v1` HMAC contract) |
 | Timers | `tokio::spawn` intervals | `tasks/guardian_sweep.js` + `tasks/runtime_dispatch.js` |
 | Restart/update | `std::process::exit` | Handed to the runtime — impossible inside an isolate |
