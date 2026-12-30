@@ -6,7 +6,7 @@ Every feature from `Beasgohan-code/Multi-MusicBot` (`b12a894`, branch `arena/2a8
 
 Status Legend: **Working** | **Partially working** | **Broken** | **Missing** | **Unverified**
 
-Evidence for every row below comes from `node --test tests/*.test.mjs` (35 tests) on real `node:sqlite`. Anything that needs a live bot token, a live voice chat or FFmpeg is labelled **Unverified** — it has never been run against Telegram from this sandbox.
+Evidence for every row below comes from `node --test tests/*.test.mjs` (47 tests) on real `node:sqlite`, plus `node scripts/audit_replies.mjs` (502 dispatches, 0 silent). Anything that needs a live bot token, a live voice chat or FFmpeg is labelled **Unverified** — it has never been run against Telegram from this sandbox.
 
 ## 1. Command surface
 
@@ -16,6 +16,9 @@ Evidence for every row below comes from `node --test tests/*.test.mjs` (35 tests
 | Aliases / triggers | 321 | **321** | same |
 | Commands with a wired handler | 251 | **251** | `tgcloud/lib/dispatch.js` → `UNHANDLED_COMMANDS === []` |
 | Alias catalogue source of truth | `strings/cmds/en.yml` + plugin `match cmd` arms | ported 1:1 | `docs/COMMAND_INVENTORY.md` |
+| Locales (`strings/langs/*.yml`) | 50 | **50** | `tgcloud/data/strings/*` |
+| Premium custom emoji | 150 IDs + 5 Fiona packs | **150** | `tgcloud/lib/premium_emoji.js` |
+| Commands that answer in Telegram | 251 | **251** | `tgcloud/lib/replies.js`, `scripts/audit_replies.mjs` |
 
 Per-command tables (scope + aliases + handler) live in `docs/COMMAND_INVENTORY.md`.
 
@@ -24,10 +27,10 @@ Per-command tables (scope + aliases + handler) live in `docs/COMMAND_INVENTORY.m
 | Domain | Feature | Legacy Source | Status | Serverless Target |
 | --- | --- | --- | --- | --- |
 | Core Bot | `/start` 4-row Dev-free keyboard | `src/core/bot/mod.rs` | **Working** | `handlers/message.js` + `lib/ui.js` |
-| Core Bot | `/help` 22-category 4-column grid | `src/utils/inline.rs` | **Working** | `handlers/callback_query.js` + `lib/ui.js` |
+| Core Bot | `/help` 25-category (9 music + 16 modules) 4-column grid, 6 rows/page | `src/plugins/tools/mod.rs` | **Working** | `lib/help.js` + `handlers/callback_query.js` |
 | Core Bot | `/ping`, `/stats`, `/gstats` cards | `src/plugins/tools/mod.rs` | **Working** | `lib/ui.js` (`buildPingCard`, `buildStatsCard`) |
-| Core Bot | `/lang` 50 languages, 2-column grid | `src/utils/i18n.rs`, `strings/` | **Partially working** — keyboard and selection persist; only English bodies are ported so far | `lib/ui.js` + `lib/i18n.js` |
-| Core Bot | `/settings` + all sub-menus (`AQ`,`VQ`,`AU`,`LG`,`PM`,`CM`,`IP`) | `src/utils/inline.rs` | **Working** | `lib/ui.js` + `handlers/callback_query.js` |
+| Core Bot | `/lang` 50 languages, 2-column grid, per-chat persistence | `src/utils/i18n.rs`, `strings/` | **Working** — all 50 `strings/langs/*.yml` packs ported (1095 keys each), placeholder-checked fallback | `lib/i18n.js` + `data/strings/*` |
+| Core Bot | `/settings` + all sub-menus (`AQ`,`VQ`,`AU`,`LG`,`PM`,`CM`,`IP`) and `*ANSWER` help alerts | `src/utils/inline.rs` | **Working** (admin-gated in groups) | `lib/panels.js` + `handlers/callback_query.js` |
 | Music | `/play`, `/vplay`, `/cplay`, `/playforce`, `/stream` families | `src/plugins/play/mod.rs` | **Working** (enqueues signed runtime jobs; live VC playback **Unverified**) | `lib/cmd_music.js` + `tasks/runtime_dispatch.js` |
 | Music | Queue, `pause`/`resume`/`skip`/`stop`/`seek`/`seekback`/`loop`/`shuffle`/`voteskip` | `src/plugins/admins/mod.rs` | **Working** | `lib/cmd_music.js` + `lib/queue.js` |
 | Music | `playmode`, `instantplay`, `videomode`, `set_video_limit`, `autoplay` | `src/plugins/play/mod.rs` | **Working** | `lib/cmd_music.js` |
@@ -60,7 +63,7 @@ Per-command tables (scope + aliases + handler) live in `docs/COMMAND_INVENTORY.m
 | Tools | `setgpic`/`delgpic` | `src/plugins/manage/mod.rs` | **Partially working** — needs multipart photo upload via the media worker | `runtime.media_upload` |
 | Stickers | `stickers`/`stickerid`/`stickerinfo`/`stinfo`/`getsticker`/`getvideo`/`setsticker` | `src/plugins/stickers.rs` | **Working** | `lib/cmd_media.js` |
 | Quotly | `q`/`qt`/`quotly` | `src/plugins/quotes.rs` | **Working** (job dispatch; rendering needs FFmpeg + fonts on the runtime) | `lib/cmd_media.js` |
-| Activity Feed | `#New_Start`, `#New_User`, `#New_Group`, song/playback cards | `src/utils/activity_logger.rs` | **Working** | `lib/logger.js` (`formatActivityCard`) |
+| Activity Feed | `#New_Start`, `#New_User`, `#New_Group`, `#Bot_Added/Removed`, `#Song_Queued`, playback/voice cards, `#BotStarted`/`#BotStopped` | `src/utils/activity_logger.rs` | **Working** (verbatim card port incl. `song_queue_card`, `identity_card`, `safe_label`) | `lib/logger.js` + `lib/ui_cards.js` |
 | Health/Metrics | `/health` | `src/web/mod.rs` | **Working** | `endpoints/health.js` |
 
 ## 3. Architecture-critical differences (by design, not regressions)
@@ -73,9 +76,21 @@ Per-command tables (scope + aliases + handler) live in `docs/COMMAND_INVENTORY.m
 | Timers | `tokio::spawn` intervals | `tasks/guardian_sweep.js` + `tasks/runtime_dispatch.js` |
 | Restart/update | `std::process::exit` | Handed to the runtime — impossible inside an isolate |
 
-## 4. Remaining gaps (honest list)
+## 4. Command replies
 
-1. **Translated message bodies** — 50 languages selectable, English bodies ported (`tgcloud/lib/i18n.js`).
-2. **Media worker** — Quotly/sticker PNG rendering, `setgpic`, media greetings.
-3. **Live verification** — `npx tgcloud push` deployment, live Bot API webhooks, real voice-chat playback.
-4. **Runtime binding** — the Rust `tgcalls`/`ferogram` service must implement `POST /v1/jobs` and signed heartbeats/events.
+`lib/replies.js` answers every dispatched command (permission refusals included);
+`tests/command_parity.test.mjs` asserts that no canonical command finishes silently
+for either a sudo user or a plain user, and that no rendered reply leaves an
+unfilled `{n}` placeholder.
+
+## 5. Remaining gaps (honest list)
+
+1. **Media worker** — Quotly/sticker PNG rendering, `setgpic`, media greetings need
+   FFmpeg + fonts on the persistent runtime.
+2. **Live verification** — `npx tgcloud push` deployment, live Bot API webhooks and
+   real voice-chat playback have never been executed from this sandbox.
+3. **Runtime binding** — the Rust `tgcalls`/`ferogram` service must implement
+   `POST /v1/jobs` plus signed heartbeats/events before any audio is produced.
+4. **Reply wording review** — the renderer uses upstream keys, but a few families
+   (`radio`, `locktypes`, `connect`) pass derived values where upstream passes SDK
+   objects; the strings are correct, the extra context is thinner.

@@ -12,7 +12,8 @@ the persistent Rust voice-chat runtime (`tgcalls` / `ferogram`).
 | Canonical commands / aliases | **251 / 321** (regenerated from the upstream sources) |
 | Commands with a wired handler | **251** (`UNHANDLED_COMMANDS === []`) |
 | SQLite tables | **35** |
-| Automated tests | **35** (`npm test`, no network, no secrets) |
+| Automated tests | **47** (`npm test`, no network, no secrets) |
+| Reply coverage | **502/502** dispatches answered (`node scripts/audit_replies.mjs`) |
 | Verified live on Telegram | **No** — deployment and voice-chat playback need your credentials |
 
 ## Architecture
@@ -44,13 +45,19 @@ the persistent Rust voice-chat runtime (`tgcalls` / `ferogram`).
   - `MIGRATION_ROADMAP.md`
   - `DEPLOYMENT.md`
   - `ENVIRONMENT.md` — what belongs in `tgcloud/` vs the runtime host
+- **`tgcloud/data/strings/`** — generated string packs for all 50 upstream locales
+  (`en.js` is eager, the other 49 are lazy imports)
+- **`scripts/audit_replies.mjs`** — dispatches every command as sudo and as a plain user
+  and reports any silent/erroring command
 - **`tests/`** — `serverless.test.mjs`, `playback_slice.test.mjs`, `music_management.test.mjs`,
-  `command_parity.test.mjs` (all 251 commands × 3 roles), `callback_ui.test.mjs` (every emitted callback)
+  `command_parity.test.mjs` (all 251 commands × 3 roles + reply coverage),
+  `callback_ui.test.mjs` (every emitted callback), `docs.test.mjs` (doc/code drift)
 
 ## Run tests
 
 ```bash
-npm test
+npm test                        # 47 tests, real in-memory node:sqlite
+node scripts/audit_replies.mjs  # 502 dispatches → answered / silent / errors
 ```
 
 ## Deploy to Telegram Serverless

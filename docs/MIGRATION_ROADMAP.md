@@ -21,19 +21,29 @@ _References to `src/...` and `strings/...` point at the upstream `Beasgohan-code
   `tgcloud/lib/dispatch.js`; `UNHANDLED_COMMANDS` is empty.
 - Handler modules: `cmd_admin`, `cmd_settings`, `cmd_sudo`, `cmd_core`, `cmd_music`,
   `cmd_media`, `cmd_guardian_extra`, plus the enforcement loop in `lib/enforcement.js`.
-- All `src/utils/inline.rs` keyboards replicated with exact callback IDs (`tgcloud/lib/ui.js`);
-  every emitted callback is dispatched (`tests/callback_ui.test.mjs`).
-- Chisa cards replicated: `buildPlayerCaption`, `buildQueueCard`, `buildPingCard`,
-  `buildStatsCard`, `buildStartupCard`, `buildShutdownCard`.
+- All `src/utils/inline.rs` + `src/utils/rich_panels.rs` keyboards replicated with exact
+  callback IDs (`tgcloud/lib/panels.js`, re-exported by `tgcloud/lib/ui.js`); every emitted
+  callback is dispatched (`tests/callback_ui.test.mjs`).
+- Now Playing caption = `now_playing_state_body`, player keyboard = `main_rows`,
+  controls menu = `menu_pages_rows`, settings panel + sub-menus = `setting_markup`,
+  `audio_quality_markup`, `video_quality_markup`, `auth_users_markup`,
+  `playmode_users_markup`, `cleanmode_settings_markup`, `instantplay_markup`,
+  `languages_keyboard`.
+- Help system = `paginate_help_keyboard` + `format_music_helper`: 25 categories,
+  4 columns × 6 rows/page, `help_helper`/`help_module`/`help_prev`/`help_next`.
+- All 50 `strings/langs/*.yml` catalogues ported to `tgcloud/data/strings/` with
+  upstream `usable_translation` placeholder checks; premium emoji registry (150 IDs
+  + Fiona packs), `rich_md`, `truncate_html`, `ui_cards`, activity cards ported 1:1.
+- Every command answers: `tgcloud/lib/replies.js` plus denial replies; verified by
+  `node scripts/audit_replies.mjs` (**502/502 dispatches answered, 0 silent**).
 - Live group behaviour wired: locks delete, blacklisted words/stickers delete, saved filters
   auto-reply, AFK notices fire, `/raid on` declines join requests, welcome/goodbye greetings
   render `{mention}`, `{chat}`, `{count}` with clean-welcome deletion.
-- Automated tests: **35 tests** (`npm test`) on real in-memory `node:sqlite`.
+- Automated tests: **47 tests** (`npm test`) on real in-memory `node:sqlite`.
 
 ## Phase 3 — Remaining External / Production Work
 | Item | Why it is not done here | Owner action |
 | --- | --- | --- |
-| Non-English message bodies | 50 languages are selectable and persisted; only the English catalogue is ported into `tgcloud/lib/i18n.js` | Port `strings/langs/*.yml` (50 files) |
 | Media worker (`/q`, `/qt`, `setgpic`, sticker PNG) | Needs FFmpeg + fonts on a long-lived host; V8 isolates have neither | Deploy alongside the Rust runtime |
 | `npx tgcloud push` | Requires the Serverless CLI access token from @BotFather | Enable Serverless, then `npx tgcloud login && npx tgcloud push` |
 | Live voice-chat playback | Needs the persistent Rust `tgcalls`/`ferogram` runtime answering `POST /v1/jobs` and posting signed events | Deploy runtime, then verify in a real group VC |

@@ -73,9 +73,22 @@ Telegram Update (Message / CallbackQuery / InlineQuery / PreCheckout)
 4. **Heavy binary cold-start & RAM**: 24.7k LoC Rust + FFmpeg + font assets bundled into one container even for simple `/settings`, `/lang`, `/warn`, or callback queries.
 5. **Best-effort MongoDB writes**: `Database::persist()` spawns fire-and-forget writes for several settings, creating cache/DB divergence risk.
 
-## 5. Baseline Test Evidence
+## 5. Test Evidence
+
+Ported control plane (`tgcloud/`), measured in this sandbox:
+
+| Check | Command | Result |
+| --- | --- | --- |
+| Unit/integration suite | `npm test` | **47/47 pass** on real in-memory `node:sqlite` |
+| Reply coverage | `node scripts/audit_replies.mjs` | **502/502 dispatches answered, 0 silent, 0 errors** |
+| Command surface | `tests/command_parity.test.mjs` | 321 aliases → 251 canonical, `UNHANDLED_COMMANDS === []` |
+| Callback surface | `tests/callback_ui.test.mjs` | every emitted `callback_data` is dispatched |
+| Localized templates | `tests/command_parity.test.mjs` | no rendered reply leaves an unfilled `{n}` |
+| Help grid | `tests/serverless.test.mjs`, `tests/callback_ui.test.mjs` | 25 categories, 4 cols × 6 rows, 2 pages, exact nav callbacks |
+
+Upstream baseline (recorded earlier, this sandbox):
 
 - **Python operator/contract tests:** `python3 -m unittest discover -s scripts -p 'test_*.py'`
-  - Result: **165 tests run in 4.314s — OK (skipped=4)**
-- **Rust toolchain (`cargo`):** Not installed in this sandbox (recorded as unverified locally).
-- **Live Telegram / MongoDB / Voice:** Not verified in this sandbox.
+  → **165 tests run in 4.314s — OK (skipped=4)**
+- **Rust toolchain (`cargo`):** not installed here, so `cargo test` remains unverified locally.
+- **Live Telegram / MongoDB / Voice:** never verified from this sandbox.

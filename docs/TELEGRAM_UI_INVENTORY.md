@@ -1,55 +1,208 @@
-# Chisa — Telegram UI & Callback Inventory
+# Chisa — Telegram UI, Callback & Reply Inventory
 
-_References to `src/...`, `strings/...` and `src/utils/inline.rs` point at the upstream
-`Beasgohan-code/Multi-MusicBot` repository at commit `b12a894` — not at this repo._
+_References to `src/...`, `strings/...`, `src/utils/inline.rs` and `src/utils/rich_panels.rs`
+point at the upstream `Beasgohan-code/Multi-MusicBot` repository at commit `b12a894` —
+not at this repo. Everything below is implemented in `tgcloud/` and covered by
+`npm test`._
 
-## 1. Public Start Panel (`/start`)
-- Media: `START_VIDEO_URL` (MP4, cached `file_id`) or `START_IMG_URL` fallback.
-- Caption: Localized greeting + Chisa tagline + expandable feature `<blockquote>`.
-- Keyboard (4 compact rows, **no Dev/owner profile button**):
+Last verified: 40 tests green (`npm test`), `node scripts/audit_replies.mjs` →
+**502/502 dispatches answered, 0 silent, 0 errors**.
+
+## 1. String catalogue (all 50 locales)
+
+- `tgcloud/data/strings/*.js` — one generated module per upstream
+  `strings/langs/<code>.yml` (50 codes, 1095 keys for English). `index.js` imports
+  English eagerly and exposes lazy loaders for the other 49 locales.
+- `tgcloud/lib/i18n.js` ports `I18n::get` exactly:
+  requested locale → English → the raw key. A translation is only used when it
+  declares the **same `{0}`/`{1}` placeholder set** as English
+  (`usable_translation`), so a partially translated pack can never break a
+  template.
+- Helpers: `tr()` raw, `trf()` raw + `format_lang` substitution, `tm()` Markdown-aware,
+  `t()` backwards-compatible Markdown-aware variant.
+- Language is stored per chat (`chat_settings` key `lang`, falling back to
+  `chats.lang`) and preloaded before rendering (`preloadLanguage`).
+
+## 2. Markdown / emoji / caption pipeline
+
+| Upstream | Port |
+| --- | --- |
+| `utils/premium_emoji.rs` (150 IDs + Fiona packs) | `tgcloud/lib/premium_emoji.js` |
+| `utils/rich_msg.rs` (`rich_md`, `truncate_html`, `format_lang`, `pbtn*`) | `tgcloud/lib/rich_msg.js`, `pbtn` in `panels.js` |
+| `utils/ui_cards.rs` (`status_card`, `expandable_status_card`, `blockquote_html`, `afk_card`) | `tgcloud/lib/ui_cards.js` |
+| `utils/activity_logger.rs` (`event_card`, `song_queue_card`, `identity_card`, `startup_card`, `stopped_card`) | `tgcloud/lib/logger.js` |
+| `utils/rich_panels.rs` + `utils/inline.rs` | `tgcloud/lib/panels.js` |
+
+- `PREMIUM_EMOJIS=true` (default) promotes known glyphs to `<tg-emoji emoji-id="…">`;
+  `false` strips the wrappers (`normalizeEmojiHtmlMode`) — no other formatting changes.
+- Every button icon uses `emoji_id(key)` (Fiona ID first, then the configured ID),
+  which is what upstream `pbtn` sends.
+
+## 3. Public `/start`
+
+- Caption: `start_1` (premium `<tg-emoji>` + `<blockquote>`), `{0}` = bot mention.
+- Private keyboard — `inline::private_panel`, **4 rows**:
   1. `Add Me` (`t.me/<bot>?startgroup=true`)
-  2. `Updates` (`https://t.me/ChisaUpdates`) | `Support` (`https://t.me/ChisaSupport`)
-  3. `Language` (primary style, callback `lang_menu`)
-  4. `Commands` (callback `help_menu`)
+  2. `Updates` | `Support`
+  3. `Language` → callback **`LG`**
+  4. `Commands` → callback **`settings_back_helper`** (help grid, `close: false`)
+- Group keyboard — `inline::start_pannel`: `[Add Me, Settings(settings_helper)]`
+  plus `[Updates, Support]` when the URLs are configured.
 
-## 2. Help Grid (`/help`)
-- 22 categories laid out in **4 columns** (6 category rows, last row partial).
-- Separate navigation row (Back / Close).
-- Every category button carries a resolved custom emoji ID (when `PREMIUM_EMOJIS=true`) with Unicode fallback.
+## 4. `/help`
 
-## 3. Rich Now Playing Player Card (`/player` & Auto-advance)
-- Caption structure:
-  - Chisa / status heading (Playing / Paused)
-  - Bold linked track title (max 72 chars)
-  - Compact `▸` metadata lines: monospace duration (`LIVE` / `MM:SS` / `Unknown`), italic stream type, linked requester
-  - Dedicated `Up Next` blockquote preview (next track or `Queue empty · /play`)
-- Keyboard (**6 rows**, semantic Telegram button styles):
-  1. Progress bar (green / primary when paused)
-  2. `Pause`/`Resume` | `Skip`
-  3. `Replay` | `Stop` (red danger, custom emoji `6066654031588107383`, fallback `⏹`)
-  4. `Playlist` | `Autoplay` (blue OFF / green ON)
-  5. `Controls` | `Suggestions`
-  6. `Queue` | `Close` (red danger)
+- Group: `help_2` caption + `inline::private_help_panel` deep link
+  (`https://t.me/<bot>?start=help`).
+- Private: `help_1` caption + `paginate_help_keyboard(0, close=true)`.
+- Grid — **25 categories**, **4 columns × 6 rows per page**: 9 music helpers
+  (`Auth, Admin, Active, Play, G-cast, Bot, P-List, B-list, Dev`) then 16 management
+  modules (`Admins, AFK, Bans, Blacklists, Group Tools, Locks, Muting, Notes &
+  Filters, Purge, Security, Warns, Welcome, Guardian, Stickers, Quotly, Global
+  Actions`). Page 0 = 24 cells + nav, page 1 = 1 cell + nav (2 pages).
+- Labels: `short_help_label` → `help_cat_<short>` (`notes & filters→notes`,
+  `group tools→tools`, `blacklists→blist`, `security→secure`, `muting→mute`),
+  small-caps fallback. Icons: `help_emoji_key` (see `HELP_EMOJI_KEYS`).
+- Nav: `ᴘʀᴇᴠ` (`help_prev_btn`, `help_prev(<page>,<close>)`), Close
+  (`close`) **or** Back (`settingsback_helper`) depending on `close`, `ɴᴇxᴛ`
+  (`help_next_btn`, `help_next(<page>,<close>)`).
+- Category bodies: `help_helper(<Key>,<page>,<close>)` /
+  `help_module(<lower>,<page>,<close>)` re-render the message text with
+  `format_music_helper` / `help_mgmt_*` bodies.
 
-## 4. Callback Data Namespaces
-All callback identifiers preserved verbatim in `tgcloud/handlers/callback_query.js`:
-- Player transport: `player:pause`, `player:resume`, `player:skip`, `player:replay`, `player:stop`, `player:progress`, `player:autoplay`, `player:playlist`, `player:controls`, `player:suggestions`, `player:queue`, `player:close`
-- Navigation & Help: `help_menu`, `help_cat:<key>`, `lang_menu`, `languages:<code>`, `settings_back`, `settingsback_helper`, `close`
-- Settings & quality: `AQ`, `VQ`, `AU`, `LG`, `PM`, `CM`, `IP`, `MODECHANGE`, `CHANNELMODECHANGE`, `PLAYTYPECHANGE`, `CLEANMODE`, `COMMANDELMODE`, `INSTANTPLAYCHANGE`, `AUTH`, `AUTHLIST`
-- Info alerts: `SEARCHANSWER`, `AUTHANSWER`, `PLAYTYPEANSWER`, `CMANSWER`, `COMMANDANSWER`, `INSTANTPLAYANSWER`
-- Quality pickers: `LOW`, `MEDIUM`, `HIGH`, `STUDIO`, `SD_360p`, `SD_480p`, `HD_720p`, `FHD_1080p`, `QHD_2K`, `UHD_4K`
-- Stats: `TopOverall`, `bot_stats_sudo`, `TOPMARKUPGET`, `GetStatsNow <tab>|Global`, `GlobalStats`
-- Queue: `GetQueued <cplay>|<vidid>`, `qdel <index>|<cplay>`, `queue_back_timer <cplay>`, `AutoplayToggle|<chat_id>`
+## 5. Now Playing panel
 
-Verified by `tests/callback_ui.test.mjs`: every `callback_data` emitted by every keyboard
-builder in `tgcloud/lib/ui.js` is dispatched by `tgcloud/handlers/callback_query.js`
-(no `unknown_callback` path is reachable from a rendered button).
+Caption = `rich_panels::now_playing_state_body`:
 
-> The `confirmations` table exists in `tgcloud/schema.js` but is currently unused:
-> the upstream bot confirms destructive actions through MongoDB write acks, not
-> through callback tokens, so no `:confirm:` callbacks exist.
+```
+{notes} <b>Chisa</b> · <i>{started_streaming|stream_paused}</i>
 
-## 5. Premium Emoji & Compatibility Mode
-- Default: `PREMIUM_EMOJIS=true` (promotes known emoji in shared HTML templates using Fiona's pinned packs: Summon, Rijif, News, Nyxa, Base).
-- Compatibility: `PREMIUM_EMOJIS=false` strips custom emoji wrappers and uses Unicode fallbacks.
-- Native `sendRichMessage` attempts fall back to expandable HTML on explicit Telegram HTTP 400/404 rejection; transport uncertainty is **never** retried.
+{🎵} <b>{title link ≤72 chars}</b>
+
+<blockquote>{🕒} <b>ᴅᴜʀᴀᴛɪᴏɴ :</b> <code>{LIVE|MM:SS|Unknown}</code> · <i>{source}</i>
+{👤} <b>ʀᴇǫᴜᴇsᴛᴇᴅ ʙʏ :</b> {requester}</blockquote>
+
+<blockquote>{up_next | autoplay hint | queue empty · /play}</blockquote>
+```
+
+Keyboard = `rich_panels::main_rows`, **6 rows**, labels from `panel_btn_*` /
+`CLOSE_BUTTON`:
+
+| Row | Buttons (`callback_data`) |
+| --- | --- |
+| 1 | `00:00 ◉————————— 03:20` → `GetTimer` |
+| 2 | `ᴘᴀᴜsᴇ`/`ʀᴇsᴜᴍᴇ` → `ADMIN Pp\|<chat>`, `sᴋɪᴘ` → `ADMIN Skip\|<chat>` |
+| 3 | `ʀᴇᴘʟᴀʏ` → `ADMIN Replay\|<chat>`, `sᴛᴏᴘ` (danger) → `ADMIN Stop\|<chat>` |
+| 4 | `ᴘʟᴀʏʟɪsᴛ` → `add_playlist <vidid>`, `ᴀᴜᴛᴏ : ᴏɴ/ᴏғғ` → `AutoplayToggle\|<chat>` |
+| 5 | `ᴍᴇɴᴜ` → `PanelMarkup <vidid>\|<chat>`, `sᴜɢɢᴇsᴛ` → `GetSuggestions\|<chat>` |
+| 6 | `ǫᴜᴇᴜᴇ` → `GetQueued g\|<vidid>`, `ᴄʟᴏsᴇ` → `close` |
+
+Controls menu = `rich_panels::menu_pages_rows`, 3 pages, nav row
+`ᴘʀᴇᴠ` → `Pages Back|<page>|<vidid>|<chat>`, `ʙᴀᴄᴋ` (HOME icon) →
+`MainMarkup <vidid>|<chat>`, `ɴᴇxᴛ` → `Pages Forw|<page>|<vidid>|<chat>`:
+
+- page 0: `Pp`, `Skip`, `Stop` / `GetQueued g|…`, `ADMIN Loop|<chat>`
+- page 1: `Mute` (danger), `Unmute` (success) / `Shuffle`, `VSkip|<chat>`
+- page 2: `-10s` (`ADMIN 1`), `+10s` (`ADMIN 2`) / `-30s` (`ADMIN 3`), `+30s` (`ADMIN 4`)
+
+All `ADMIN` actions enqueue a persistent-runtime job (`runtime.toggle_pause`,
+`runtime.skip`, `runtime.stop`, `runtime.replay`, `runtime.seek`, …) — the isolate
+never claims audible playback.
+
+## 6. Settings panel (`settings_helper` / `/settings`)
+
+Caption `setting_1` (`{0}` chat title, `{1}` chat id, `**bold**` → HTML).
+Keyboard `inline::setting_markup` — 5 rows:
+
+```
+[AQ Audio Quality, VQ Video Quality]
+[AU Auth User's,   LG ʟᴀɴɢᴜᴀɢᴇ]
+[PM Play Mode,     CM Clean Mode]
+[IP Instant Play]
+[close]
+```
+
+Sub-menus (each `editMessageReplyMarkup`, Back → `settingsback_helper`, Close → `close`):
+
+- `AQ` → `LOW`, `MEDIUM`, `HIGH`, `STUDIO` (`audio_quality_set` toast)
+- `VQ` → `SD_360p`, `SD_480p`, `HD_720p`, `FHD_1080p`, `QHD_2K`, `UHD_4K` (`video_quality_set`)
+- `AU` → `AUTH` toggle (Admins/Everyone), `AUTHLIST` → `auth_users_count` alert
+- `PM` → `SEARCHANSWER`, `MODECHANGE`, `AUTHANSWER`, `CHANNELMODECHANGE`,
+  `PLAYTYPEANSWER`, `PLAYTYPECHANGE`
+- `CM` → `CMANSWER`, `CLEANMODE`, `COMMANDANSWER`, `COMMANDELMODE`
+- `IP` → `INSTANTPLAYANSWER`, `INSTANTPLAYCHANGE`
+- Info alerts use `setting_3`, `setting_4`, `setting_11`, `setting_14`,
+  `cleanmode_help`, `instantplay_help`.
+- Group taps need admin rights: otherwise `settings_admin_only` alert.
+
+## 7. Language panel
+
+- `LG` edits the message text to `lang_1` and shows `inline::languages_keyboard`:
+  2 columns of the 50 native names (`name` key of each pack), current locale
+  styled success, then `[ʙᴀᴄᴋ, ᴄʟᴏsᴇ]`.
+- `languages:<code>` → validate (`lang_invalid`), no-op when unchanged (`lang_same`),
+  save failure (`lang_save_failed`), success alert `lang_2` **in the new locale**
+  and a re-render.
+
+## 8. Queue / stats / autoplay panels
+
+- `queue_markup`: `Queued list` → `GetQueued <cplay>|<vidid>`, `close`.
+- `queue_back_markup`: `ʙᴀᴄᴋ` → `queue_back_timer <cplay>`, `close`.
+- `get_stats_markup`: `Global Top 10 Stats` (`TOPMARKUPGET`), `GetStatsNow
+  Tracks|Global`, `Chats|Global`, `Users|Global`, `Here|Global`, then Back
+  (`GlobalStats`) + Close.
+- `stats_buttons`: `Overall Stats` (`TopOverall`) + `Bot Stats`
+  (`bot_stats_sudo`, sudo only) and Close; `back_stats_buttons`: Back + Close.
+- `autoplay_markup`: `autoplay_turn_off`/`autoplay_turn_on` →
+  `AutoplayToggle|<chat>`, then Close.
+
+## 9. Command replies
+
+`tgcloud/lib/replies.js` renders an answer for **every** command result:
+
+- permission refusals answer with `sudo_only`, `admin_only`, `disabled_command`,
+  `maintenance_mode`;
+- usage errors answer with `manage_usage` / per-command `manage_usage_*`;
+- families map onto their upstream keys (`manage_banned`, `manage_muted`,
+  `manage_kicked`, `manage_warned`, `manage_locked`, `manage_toggle_set`,
+  `manage_mode_set`, `manage_purged`, `manage_warns_header`, `queue_2`,
+  `queued_tracks_title`, `play_1`, `lyrics_2`, …);
+- handlers that already send (e.g. `ping`, `stats`, `/settings`, moderation `say()`)
+  are left untouched — the renderer only fires when a handler stayed silent.
+
+## 10. Activity cards (log channel)
+
+`logger.js` ports `event_card` variants verbatim: `#New_Start`/`#New_User`
+(`identity_card`), `#New_Group`, `#Bot_Added`/`#Bot_Removed`, `🎧 #Playing ·
+Transport accepted`, `#Playback_Not_Accepted`, `#Voice_Released`, `#Voice_Action`,
+`#Song_Queued` (`song_queue_card` with `<blockquote expandable>` and the
+`Chat info / Requested by / Track details` groups), `#BotStarted` (`startup_card`),
+`#BotStopped` (`stopped_card`), `Activity Center` test delivery. Titles are
+`split_once(' ')`-style stripped exactly like upstream `activity_card`, and
+`safe_label` drops link/secret-like text.
+
+## 11. Callback namespace (all dispatched)
+
+- Help: `help_menu`, `settings_back_helper`, `help_prev(<p>,<c>)`,
+  `help_next(<p>,<c>)`, `help_helper(<Key>,<p>,<c>)`, `help_module(<name>,<p>,<c>)`
+- Start/settings: `settings_helper`, `settingsback_helper`, `close`
+- Settings: `AQ`, `VQ`, `AU`, `AUTH`, `AUTHLIST`, `PM`, `MODECHANGE`,
+  `CHANNELMODECHANGE`, `PLAYTYPECHANGE`, `CM`, `CLEANMODE`, `COMMANDELMODE`,
+  `IP`, `INSTANTPLAYCHANGE`, `LOW`, `MEDIUM`, `HIGH`, `STUDIO`, `SD_360p`,
+  `SD_480p`, `HD_720p`, `FHD_1080p`, `QHD_2K`, `UHD_4K`, `SEARCHANSWER`,
+  `AUTHANSWER`, `PLAYTYPEANSWER`, `CMANSWER`, `COMMANDANSWER`, `INSTANTPLAYANSWER`
+- Language: `LG`, `languages:<code>`
+- Player: `GetTimer`, `ADMIN <Pp|Skip|Replay|Stop|Mute|Unmute|Shuffle|Loop|1..4>|<chat>`,
+  `VSkip|<chat>`, `add_playlist <vidid>`, `AutoplayToggle|<chat>`,
+  `PanelMarkup <vidid>|<chat>`, `MainMarkup <vidid>|<chat>`,
+  `Pages Back|<page>|<vidid>|<chat>`, `Pages Forw|<page>|<vidid>|<chat>`,
+  `GetSuggestions|<chat>`, `GetQueued <cplay>|<vidid>`, `qdel <i>|<cplay>`,
+  `queue_back_timer <cplay>`
+- Stats: `TopOverall`, `TOPMARKUPGET`, `GetStatsNow <tab>|Global`, `GlobalStats`,
+  `bot_stats_sudo`
+
+`tests/callback_ui.test.mjs` iterates every `callback_data` emitted by every
+builder in `tgcloud/lib/ui.js` and asserts `callback_query.js` handles it — a new
+button cannot ship unrouted.
+
+> The `confirmations` table exists in `tgcloud/schema.js` but is unused: upstream
+> confirms destructive actions through MongoDB write acks, not callback tokens.

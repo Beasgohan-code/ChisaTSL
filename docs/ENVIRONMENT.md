@@ -33,15 +33,28 @@ npx tgcloud push       # uploads tgcloud/**/*.js
 
 Only `.js` files under `tgcloud/` are deployed. Nothing else in the repo ships.
 
-Optional variables the handler reads from the deploy context (`ctx`) if you provision
-them in the Serverless dashboard:
+### Runtime context (`ctx`) the handlers actually read
 
-| Name | Purpose |
-| --- | --- |
-| `RUNTIME_SHARED_SECRET` | HMAC-SHA256 secret shared with the voice runtime (`2026-v1` contract) |
-| `RUNTIME_BASE_URL` | Base URL of the persistent runtime (`https://vc.example.com`) |
-| `OWNER_IDS` | Comma-separated Telegram user ids treated as owner (bypasses sudo gates) |
-| `LOG_CHANNEL_ID` | Activity feed target (`#New_Start` cards) |
+Telegram injects the Bot API binding (`ctx.api`) and the SQLite handle (`ctx.db`).
+Everything else is either derived or read from the database:
+
+| Key | Where it comes from | Used for |
+| --- | --- | --- |
+| `ctx.api` / `ctx.db` | Injected by Telegram | Every send, edit and SQL query |
+| `ctx.botUsername` | `getMe()` at boot (or config) | `Add Me` links, `start_1` `{0}`, `/help` deep link |
+| `ctx.premiumEmojis` | `PREMIUM_EMOJIS` setting (default **true**) | `<tg-emoji>` promotion vs Unicode fallback |
+| `ctx.supportGroup` | `SUPPORT_GROUP` setting | `help_1`/`help_2` `{0}`, Support button |
+| `ctx.isSudo` / `ctx.isAdmin` | `sudo_users` table / `getChatMember` | Permission gates and callback moderation |
+| `ctx.pingMs`, `ctx.uptimeSec`, `ctx.hostMemPct` | Host metrics passed by the entry | `/ping` card |
+| `ctx.lang` | Fallback when a chat has no stored language | `/lang`, captions |
+
+Per-chat configuration is **data, not env**: it lives in SQLite
+(`chat_settings` keyed by `chat_id`), so `/setlog`, `/maintenance`,
+`/setvar PREMIUM_EMOJIS false`, `/lang`, `/settings`… all work without a redeploy.
+`chat_id = 0` holds the global settings row (upstream's `setting(0, …)`).
+
+Secrets you still must never add here: `BOT_TOKEN`, `API_HASH`, `STRING_SESSION`,
+`MONGO_DB_URI`. The control plane never needs them.
 
 ## 2. Persistent voice-runtime layer
 
@@ -84,9 +97,10 @@ These are **not required** for the bot to run:
 ## 5. Verifying configuration
 
 ```bash
-npm test                      # 27 tests, no network, no secrets
-npx tgcloud diff              # shows exactly what will deploy
-curl https://<deployment>/health   # { ok: true, playback: "not_checked" }
+npm test                        # 47 tests, no network, no secrets
+node scripts/audit_replies.mjs   # 502 dispatches → answered/silent/errors
+npx tgcloud diff                # shows exactly what will deploy
+curl https://<deployment>/health # { ok: true, playback: "not_checked" }
 ```
 
 `/health` deliberately reports `playback: "not_checked"` until a live runtime heartbeat
