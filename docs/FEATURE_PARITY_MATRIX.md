@@ -6,7 +6,7 @@ Every feature from `Beasgohan-code/Multi-MusicBot` (`b12a894`, branch `arena/2a8
 
 Status Legend: **Working** | **Partially working** | **Broken** | **Missing** | **Unverified**
 
-Evidence for every row below comes from `node --test tests/*.test.mjs` (73 tests) on real `node:sqlite`, plus `node scripts/audit_replies.mjs` (502 dispatches, 0 silent). Anything that needs a live bot token, a live voice chat or FFmpeg is labelled **Unverified** — it has never been run against Telegram from this sandbox.
+Evidence for every row below comes from `node --test tests/*.test.mjs` (83 tests) on real `node:sqlite`, plus `node scripts/audit_replies.mjs` (502 dispatches, 0 silent). Anything that needs a live bot token, a live voice chat or FFmpeg is labelled **Unverified** — it has never been run against Telegram from this sandbox.
 
 ## 1. Command surface
 
@@ -41,8 +41,8 @@ Per-command tables (scope + aliases + handler) live in `docs/COMMAND_INVENTORY.m
 | Moderation | `ban`/`unban`/`sban`/`tban`/`kick`/`mute`/`tmute`/`tempmute`/`rmute`/`runmute`/`rban`/`runban`/`rkick` | `src/plugins/manage/mod.rs` | **Working** (Bot API + duration clamping) | `lib/cmd_admin.js` |
 | Moderation | `warn`/`unwarn`/`warns`/`resetwarns`/`dwarn`/`warnlimit`/`strongwarn` | `src/plugins/manage/mod.rs` | **Working** | `lib/cmd_admin.js` + `lib/content.js` |
 | Moderation | `promote`/`fullpromote`/`lowpromote`/`demote`/`pin`/`unpin`/`purge`/`del`/`kickme` | `src/plugins/manage/mod.rs` | **Working** | `lib/cmd_admin.js` |
-| Moderation | `lock`/`unlock`/`locks`/`locktypes`/`lockdown` | `src/utils/chat_locks.rs` | **Working** | `lib/cmd_settings.js` + `schema.js` |
-| Moderation | `flood`, `setflood`, `setfloodtimer`, `floodmode`, `clearflood` | `src/utils/antiflood.rs` | **Working** | `lib/cmd_settings.js` |
+| Moderation | `lock`/`unlock`/`locks`/`locktypes`/`lockdown` (17 lock types, Python-only aliases still honoured) | `src/utils/chat_locks.rs` | **Working** | `lib/cmd_settings.js`, `lib/permissions.js`, `lib/enforcement.js` |
+| Moderation | `flood`, `setflood`, `setfloodtimer`, `floodmode`, `clearflood` | `src/utils/antiflood.rs` | **Working** | `lib/antiflood.js`, `lib/cmd_settings.js`, `lib/enforcement.js` |
 | Moderation | `blacklist`/`addblacklist`/`unblacklist`/`blacklistmode` | `src/plugins/manage/mod.rs` | **Working** | `lib/cmd_settings.js` + `chat_blacklist_words` |
 | Moderation | `blsticker`/`addblsticker`/`rmblsticker`/`unblsticker`/`blstickermode` | `src/plugins/manage/mod.rs` | **Working** | `lib/cmd_settings.js` + `chat_blacklist_stickers` |
 | Moderation | `approve`/`unapprove`/`unapproveall`/`approval`/`approved` | `src/plugins/manage/mod.rs` | **Working** | `lib/cmd_settings.js` + `approved_users` |
@@ -71,7 +71,7 @@ Per-command tables (scope + aliases + handler) live in `docs/COMMAND_INVENTORY.m
 | Concern | Legacy Rust bot | ChisaTSL |
 | --- | --- | --- |
 | Process lifetime | Always-on Tokio process | Ephemeral V8 isolates per update |
-| Storage | MongoDB (`queen`, 43 collections) | Built-in SQLite (`tgcloud/schema.js`, 36 tables) |
+| Storage | MongoDB (`queen`, 43 collections) | Built-in SQLite (`tgcloud/schema.js`, 39 tables) |
 | Voice chat | In-process `tgcalls` userbot | Signed jobs to a persistent runtime (`2026-v1` HMAC contract) |
 | Timers | `tokio::spawn` intervals | `tasks/guardian_sweep.js` + `tasks/runtime_dispatch.js` |
 | Restart/update | `std::process::exit` | Handed to the runtime — impossible inside an isolate |

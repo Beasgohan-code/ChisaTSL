@@ -9,12 +9,27 @@ import { setLocks } from './moderation.js';
 import { parseLockTypes, VALID_LOCK_TYPES } from './permissions.js';
 import { parseOnOff, escapeHtmlText, usage, resolveTarget, displayName } from './cmd_helpers.js';
 import {
+  loadFloodConfig,
+  saveFloodConfig,
+  validFloodConfig,
+  defaultFloodConfig,
+  parseFloodDuration,
+} from './antiflood.js';
+import {
   saveFilter, removeFilter, listFilters,
   saveNote, getNote, listNotes, deleteNote,
   captureFilterCopy, requestFilterClear,
 } from './content.js';
 import { t } from './i18n.js';
 import { activityEventCard, shouldEmit } from './logger.js';
+
+/** Upstream antiflood literals (`manage/mod.rs:1864`) — sent as HTML. */
+export const FLOOD_USAGE_TEXT = '🌊 Usage: /setflood &lt;2–100/off/no&gt;; /setfloodtimer &lt;2–100&gt; &lt;1s–1h&gt; (or off); '
+  + '/floodmode ban|mute|kick|delete OR tban|tmute &lt;1m–365d&gt;; /clearflood yes|no. '
+  + 'Example: /floodmode tban 3d';
+export const FLOOD_SAVED_TEXT = '🌊 Antiflood settings saved to MongoDB. Use /flood to inspect.';
+export const FLOOD_SAVE_FAILED_TEXT = '⚠️ Antiflood settings were not confirmed saved. '
+  + 'Please check MongoDB availability and use /flood before retrying.';
 
 async function getSetting(ctx, key, fallback = null) {
   if (!ctx.db?.get) return fallback;
@@ -75,38 +90,109 @@ export async function handleRules(ctx) {
   return { ok: true, action: 'rules', rules };
 }
 
+/**
+ * `/setflood`, `/setfloodtimer`, `/setfloodmode`|`/floodmode`, `/clearflood`,
+ * `/flood` — the `antiflood_v2` family from `src/plugins/manage/mod.rs:1864`.
+ * Replies are the upstream English literals (sent with `parse_mode: HTML`).
+ */
 export async function handleFlood(ctx) {
-  switch (ctx.canonical) {
-    case 'setflood': {
-      const value = Number(ctx.args.trim());
-      if (!Number.isFinite(value) || value < 1 || value > 20) return usage('setflood', 'setflood <1-20>');
-      return setSetting(ctx, 'flood_limit', String(value));
+  const current = await loadFloodConfig(ctx.db, ctx.chatId) ?? await legacyFloodConfig(ctx);
+  const words = String(ctx.args ?? '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const off = words.length === 1 && ['off', 'no', '0', 'disable'].includes(words[0]);
+
+  if (ctx.canonical === 'flood' || (ctx.canonical === 'setflood' && words.length === 0)) {
+    return { ok: true, action: 'flood_status', config: current, text: floodStatusText(current) };
+  }
+
+  // Working copy — nothing is persisted unless every field validates.
+  const config = { ...current };
+  let valid = false;
+
+  if (ctx.canonical === 'setflood') {
+    if (off) {
+      config.consecutive = 0;
+      config.timed_count = 0;
+      valid = true;
+    } else if (words.length === 1 && /^\d+$/.test(words[0])) {
+      // Rust `parse::<usize>()` rejects `4x` outright.
+      const count = Number.parseInt(words[0], 10);
+      config.consecutive = count;
+      valid = count >= 2 && count <= 100;
     }
-    case 'setfloodtimer': {
-      const [count, seconds] = ctx.args.trim().split(/\s+/);
-      const n = Number(count);
-      const s = Number(seconds);
-      if (!Number.isFinite(n) || !Number.isFinite(s)) return usage('setfloodtimer', 'setfloodtimer <count> <seconds>');
-      await setSetting(ctx, 'flood_timer_count', String(n));
-      await setSetting(ctx, 'flood_timer_seconds', String(s));
-      return { ok: true, action: 'setfloodtimer', count: n, seconds: s };
-    }
-    case 'floodmode': {
-      const mode = ctx.args.trim().toLowerCase();
-      if (!['ban', 'kick', 'mute', 'tban', 'tmute'].includes(mode)) {
-        return usage('floodmode', 'floodmode <ban|kick|mute|tban|tmute>');
+  } else if (ctx.canonical === 'setfloodtimer') {
+    if (off) {
+      config.timed_count = 0;
+      valid = true;
+    } else if (words.length === 2 && /^\d+$/.test(words[0])) {
+      const count = Number.parseInt(words[0], 10);
+      const window = parseFloodDuration(words[1], 1, 3600);
+      if (Number.isFinite(count) && window !== null && count >= 2 && count <= 100) {
+        config.timed_count = count;
+        config.window = window;
+        valid = true;
       }
-      return setSetting(ctx, 'flood_mode', mode);
     }
-    case 'clearflood':
-      await setSetting(ctx, 'flood_count', '0');
-      return { ok: true, action: 'clearflood', cleared: true };
-    default: {
-      const enabled = await getSetting(ctx, 'flood_enabled', '0');
-      const limit = await getSetting(ctx, 'flood_limit', '5');
-      return { ok: true, action: 'flood', enabled: enabled === '1', limit: Number(limit) };
+  } else if (ctx.canonical === 'clearflood') {
+    if (words.length === 1) {
+      const value = parseOnOff(words[0]);
+      if (value !== null) {
+        config.clear = value;
+        valid = true;
+      }
+    }
+  } else {
+    // `/floodmode` and its `/setfloodmode` alias.
+    const temporary = ['tban', 'tmute'].includes(words[0]);
+    const actionOk = ['ban', 'mute', 'kick', 'tban', 'tmute', 'delete'].includes(words[0]);
+    if (temporary && words.length === 2) {
+      const seconds = parseFloodDuration(words[1], 60, 365 * 86400);
+      if (seconds !== null) {
+        config.action = words[0];
+        config.duration = seconds;
+        valid = true;
+      }
+    } else if (!temporary && actionOk && words.length === 1) {
+      config.action = words[0];
+      valid = true;
     }
   }
+
+  if (!valid || !validFloodConfig(config)) {
+    return { ok: false, error: 'usage', action: ctx.canonical, text: FLOOD_USAGE_TEXT };
+  }
+
+  const saved = await saveFloodConfig(ctx.db, ctx.chatId, config);
+  if (saved.ok) {
+    return {
+      ok: true, action: ctx.canonical, saved: true, config, text: FLOOD_SAVED_TEXT,
+    };
+  }
+  return {
+    ok: false,
+    error: 'save_unconfirmed',
+    action: ctx.canonical,
+    text: FLOOD_SAVE_FAILED_TEXT,
+  };
+}
+
+/** `antiflood::load().unwrap_or_else(legacy)` — migrate only on explicit save. */
+async function legacyFloodConfig(ctx) {
+  const limit = Number.parseInt(String(await getSetting(ctx, 'flood_limit', '0') ?? '0'), 10);
+  if (!(limit >= 2 && limit <= 100)) return defaultFloodConfig();
+  return {
+    ...defaultFloodConfig(),
+    timed_count: limit,
+    window: 10,
+    action: (await getSetting(ctx, 'flood_mode', 'mute')) || 'mute',
+  };
+}
+
+function floodStatusText(config) {
+  return `🌊 <b>Antiflood</b>\nConsecutive: ${config.consecutive}\n`
+    + `Timer: ${config.timed_count} messages / ${config.window}s\n`
+    + `Action: ${escapeHtmlText(config.action)} (temporary: ${config.duration}s)\n`
+    + `Clear tracked flood messages: ${config.clear}\n`
+    + 'Counters are process-local; admins and approved users are exempt.';
 }
 
 export async function handleLockFamily(ctx) {
@@ -125,7 +211,11 @@ export async function handleLockFamily(ctx) {
       : [];
     return { ok: true, action: 'locks', locks: rows.map((r) => r.lock_type) };
   }
-  const { valid, unknown } = parseLockTypes(ctx.args);
+  const { valid, unknown, error } = parseLockTypes(ctx.args);
+  // `chat_locks::parse_types` errors turn into the usage reply, not a save.
+  if (error || (!valid.length && !unknown.length)) {
+    return { ok: false, action: ctx.canonical, error: 'usage', unknown: unknown ?? [] };
+  }
   if (!valid.length) {
     return { ok: false, action: ctx.canonical, error: 'no_valid_lock_type', unknown };
   }
@@ -256,10 +346,6 @@ const TOGGLE_KEYS = Object.freeze({
   ignoreblue: 'ignore_blue',
   unignoreblue: 'ignore_blue',
   nsfw: 'nsfw',
-  nsfwfree: 'nsfw_free',
-  nsfwunfree: 'nsfw_free',
-  biofree: 'bio_free',
-  biounfree: 'bio_free',
   joinrequest: 'joinrequest',
   lockdown: 'lockdown',
 });
@@ -340,10 +426,65 @@ export async function handleToggle(ctx) {
   return setSetting(ctx, key, value ? '1' : '0');
 }
 
+/**
+ * `csv_add`/`csv_remove` from `src/plugins/manage/mod.rs` — ids are kept in
+ * first-seen order and an empty list deletes the setting.
+ */
+function csvAdd(current, id) {
+  const items = String(current ?? '').split(',').map((p) => p.trim()).filter(Boolean);
+  if (items.includes(String(id))) return { value: items.join(','), changed: false };
+  items.push(String(id));
+  return { value: items.join(','), changed: true };
+}
+
+function csvRemove(current, id) {
+  const items = String(current ?? '').split(',').map((p) => p.trim()).filter(Boolean);
+  const next = items.filter((entry) => entry !== String(id));
+  return { value: next.join(','), changed: next.length !== items.length };
+}
+
+/**
+ * `/biofree`, `/biounfree`, `/nsfwfree`, `/nsfwunfree` — add or remove a
+ * replied/mentioned user from a CSV exemption list (`manage/mod.rs:1932`).
+ */
+export async function handleFreeUser(ctx) {
+  const key = ['biofree', 'biounfree'].includes(ctx.canonical) ? 'biofree' : 'nsfwfree';
+  const family = key === 'biofree' ? 'biofree' : 'nsfwfree';
+  const target = resolveTarget(ctx.message, ctx.args, ctx.usernameLookup);
+  if (!target) return usage(ctx.canonical, `${ctx.canonical} (reply)`);
+  const adding = ['biofree', 'nsfwfree'].includes(ctx.canonical);
+  const current = await getSetting(ctx, key);
+  const { value, changed } = adding ? csvAdd(current, target.userId) : csvRemove(current, target.userId);
+  if (value) {
+    await setSetting(ctx, key, value);
+  } else if (ctx.db?.run) {
+    await ctx.db.run('DELETE FROM chat_settings WHERE chat_id = ? AND key = ?', [ctx.chatId, key]);
+  }
+  const state = !adding
+    ? (changed ? `${family}_removed` : `${family}_not_present`)
+    : (changed ? `${family}_added` : `${family}_already`);
+  return {
+    ok: true, action: ctx.canonical, key, user_id: target.userId, changed, state,
+  };
+}
+
+/** `/biofreelist`, `/nsfwlist` — the CSV exemption lists (`manage/mod.rs:1978`). */
+export async function handleFreeList(ctx) {
+  const key = ctx.canonical === 'biofreelist' ? 'biofree' : 'nsfwfree';
+  const raw = await getSetting(ctx, key);
+  const users = String(raw ?? '').split(',').map((p) => p.trim()).filter(Boolean);
+  return {
+    ok: true,
+    action: ctx.canonical,
+    key,
+    users,
+    empty_state: `${key}_empty`,
+    label: key === 'biofree' ? 'manage_title_biolink_exempt' : 'manage_title_nsfw_exempt',
+  };
+}
+
 export async function handleListSimple(ctx) {
   const map = {
-    nsfwlist: ['nsfw_free', 'free chats'],
-    biofreelist: ['bio_free', 'bio-free chats'],
     listblue: ['clean_blue', 'blue-text clean chats'],
   };
   const [key, label] = map[ctx.canonical];
@@ -659,14 +800,14 @@ export const SETTINGS_COMMANDS = Object.freeze({
   ignoreblue: handleToggle,
   unignoreblue: handleToggle,
   nsfw: handleToggle,
-  nsfwfree: handleToggle,
-  nsfwunfree: handleToggle,
-  biofree: handleToggle,
-  biounfree: handleToggle,
+  biofree: handleFreeUser,
+  biounfree: handleFreeUser,
+  nsfwfree: handleFreeUser,
+  nsfwunfree: handleFreeUser,
   raid: handleRaid,
   joinrequest: handleToggle,
-  nsfwlist: handleListSimple,
-  biofreelist: handleListSimple,
+  nsfwlist: handleFreeList,
+  biofreelist: handleFreeList,
   listblue: handleListSimple,
   setmsgdelay: handleDelays,
   setmediadelay: handleDelays,

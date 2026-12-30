@@ -424,20 +424,35 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
       return { text: r.removed ? trf('manage_blsticker_removed', lang, [escapeHtml(String(r.file_unique_id ?? ''))]) : tr('manage_blsticker_not_present', lang) };
     case 'blsticker':
       return { text: Array.isArray(r.stickers) && r.stickers.length ? listText(r.stickers, (s) => `• <code>${escapeHtml(String(s))}</code>`, '') : tr('manage_no_blacklist_stickers', lang) };
+    // `manage/mod.rs:1932` — add/remove one user from a CSV exemption list.
     case 'biofree':
-      return { text: trf(r.enabled ? 'manage_biofree_added' : 'manage_biofree_removed', lang, [r.key ?? r.user_id ?? '']) };
     case 'biounfree':
-      return { text: trf(r.enabled ? 'manage_biofree_removed' : 'manage_biofree_added', lang, [r.key ?? r.user_id ?? '']) };
-    case 'biofreelist':
-    case 'listblue':
-    case 'nsfwlist':
-      return { text: Array.isArray(r.chats) && r.chats.length ? listText(r.chats, (c) => `• <code>${c}</code>`, '') : tr('manage_none', lang) };
     case 'nsfwfree':
-      return { text: trf(r.enabled ? 'manage_nsfwfree_added' : 'manage_nsfwfree_removed', lang, [r.key ?? r.user_id ?? '']) };
-    case 'nsfwunfree':
-      return { text: trf(r.enabled ? 'manage_nsfwfree_removed' : 'manage_nsfwfree_added', lang, [r.key ?? r.user_id ?? '']) };
+    case 'nsfwunfree': {
+      if (r.error === 'usage') return { text: trf('manage_usage_user_reply', lang, [canonical]) };
+      const key = `manage_${r.state ?? 'biofree_added'}`;
+      return { text: `${pe('CHECK_CIRCLE')} ${trf(key, lang, [String(r.user_id ?? '')])}` };
+    }
+    case 'biofreelist':
+    case 'nsfwlist': {
+      if (!Array.isArray(r.users) || !r.users.length) {
+        return { text: tr(r.empty_state ?? 'manage_none', lang) };
+      }
+      return {
+        text: trf('manage_list_header', lang, [
+          tr(r.label ?? 'manage_title_biolink_exempt', lang),
+          String(r.users.length),
+        ]) + '\n' + r.users.map((u) => `• <code>${escapeHtml(String(u))}</code>`).join('\n'),
+      };
+    }
+    case 'listblue':
+      return { text: Array.isArray(r.chats) && r.chats.length ? listText(r.chats, (c) => `• <code>${c}</code>`, '') : tr('manage_none', lang) };
     case 'biolink':
-      return { text: trf('manage_toggle_set', lang, ['Bio link', String(r.bio_link ?? '')]) };
+      return {
+        text: r.error === 'usage'
+          ? trf('manage_usage_toggle', lang, [canonical])
+          : trf('manage_toggle_set', lang, ['Bio link', ON_OFF(r.enabled, lang)]),
+      };
 
     // ── AFK ──
     case 'afk':
@@ -489,7 +504,14 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
     case 'setflood':
     case 'flood':
     case 'setfloodtimer':
+    case 'setfloodmode':
+    case 'floodmode':
+    case 'clearflood':
+      // Antiflood v2 answers with the upstream English literals (`manage/mod.rs:1864`).
+      if (r.text) return { text: r.text };
       return { text: r.error === 'usage' ? tr('manage_usage_setflood', lang) : trf('manage_flood_limit_set', lang, [r.value ?? r.limit ?? 0]) };
+    case 'flood_status':
+      return { text: r.text };
     case 'setdelay':
     case 'editdelay':
     case 'mediadelay':

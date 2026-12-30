@@ -305,6 +305,29 @@ export const TABLES_SQL = [
     created_at INTEGER NOT NULL,
     PRIMARY KEY (chat_id, file_unique_id)
   );`,
+  `CREATE TABLE IF NOT EXISTS flood_state (
+    chat_id INTEGER PRIMARY KEY,
+    last_user INTEGER,
+    consecutive_json TEXT NOT NULL DEFAULT '[]',
+    latest_id INTEGER NOT NULL DEFAULT 0,
+    touched_at INTEGER NOT NULL
+  );`,
+
+  `CREATE TABLE IF NOT EXISTS flood_windows (
+    chat_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    timestamps_json TEXT NOT NULL DEFAULT '[]',
+    PRIMARY KEY (chat_id, user_id)
+  );`,
+
+  `CREATE TABLE IF NOT EXISTS flood_events (
+    chat_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    message_id INTEGER NOT NULL,
+    seen_at INTEGER NOT NULL,
+    PRIMARY KEY (chat_id, user_id, message_id)
+  );`,
+
   `CREATE TABLE IF NOT EXISTS approved_users (
     chat_id INTEGER NOT NULL,
     user_id INTEGER NOT NULL,

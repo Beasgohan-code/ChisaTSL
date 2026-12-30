@@ -8,7 +8,7 @@ _References to `src/...` and `strings/...` point at the upstream `Beasgohan-code
 - Produced the 8 audit documents in `docs/`.
 
 ## Phase 1 — Telegram Serverless Control Plane & Vertical Slice ✅
-- Normalized SQLite schema (`tgcloud/schema.js`) — **36 tables**.
+- Normalized SQLite schema (`tgcloud/schema.js`) — **39 tables**.
 - Single authoritative playback & queue engine (`tgcloud/lib/playback.js`) with monotonic fencing tokens.
 - Signed HMAC-SHA256 contract (`2026-12-v1`, `±60s` replay protection) in `tgcloud/lib/runtime_client.js` & `runtime_dispatch_client.js`.
 - Atomic job claiming, least-loaded worker selection, bounded backoff retries, and `dead_letter` (`tgcloud/tasks/runtime_dispatch.js`).
@@ -36,10 +36,14 @@ _References to `src/...` and `strings/...` point at the upstream `Beasgohan-code
   + Fiona packs), `rich_md`, `truncate_html`, `ui_cards`, activity cards ported 1:1.
 - Every command answers: `tgcloud/lib/replies.js` plus denial replies; verified by
   `node scripts/audit_replies.mjs` (**502/502 dispatches answered, 0 silent**).
-- Live group behaviour wired: locks delete, blacklisted words/stickers delete, saved filters
-  auto-reply, AFK notices fire, `/raid on` declines join requests, welcome/goodbye greetings
-  render `{mention}`, `{chat}`, `{count}` with clean-welcome deletion.
-- Automated tests: **73 tests** (`npm test`) on real in-memory `node:sqlite`.
+- Live group behaviour wired: locks delete (all 17 `chat_locks::LOCK_TYPES`), blacklisted
+  words/sticker packs delete or punish, anti-abuse/NSFW/bio-link guards fire, antiflood v2
+  (`antiflood_v2`: consecutive + timer window, `ban|mute|kick|delete|tban|tmute`, `/clearflood`
+  cleanup) and the legacy `flood_limit` window both punish with the upstream notice, delayed
+  auto-delete schedules jobs, saved filters auto-reply, AFK notices fire, `/raid on` declines
+  join requests, welcome/goodbye greetings render `{mention}`, `{chat}`, `{count}` with
+  clean-welcome deletion.
+- Automated tests: **83 tests** (`npm test`) on real in-memory `node:sqlite`.
 
 ## Phase 3 — Remaining External / Production Work
 | Item | Why it is not done here | Owner action |

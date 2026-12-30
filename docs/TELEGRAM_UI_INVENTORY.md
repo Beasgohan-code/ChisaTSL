@@ -253,6 +253,30 @@ and `handle_my_chat_member` (`:1560`); `handlers/chat_join_request.js` ports
 - Media-only messages (no text/caption) now also run the enforcement loop, so photo
   locks, blacklisted stickers and the Guardian **media** timer fire on them too.
 
+### Enforcement order, lock types and antiflood
+
+`lib/enforcement.js` ports `enforce_message` stage for stage: exempt senders (sudo,
+anonymous admin, approved, chat admin) → lockdown/nightmode → lock types → blacklisted
+sticker pack → blacklisted words → anti-abuse counter → NSFW keywords → bio-link
+(`getChat` bio cached for 600s) → antiflood v2 → legacy `flood_limit` → delayed
+auto-delete (`mediadelay`/`msgdelay`, clamped 5–3600s). Saved filters, the Guardian
+media timer and AFK notices then run for **every** member — exempt or not — exactly
+where upstream returns `false`.
+
+Locks use the 17 `chat_locks::LOCK_TYPES` (`all,msg,media,sticker,gif,game,inline,url,
+photo,video,audio,voice,document,forward,bot,command,emoji`); the Python-only
+`text,poll,contact,location` rows still match when stored. `/lock` cannot set them, and
+the JS-only `edit` type is gone (it never existed upstream).
+
+Antiflood (`lib/antiflood.js`, config key `antiflood_v2`) keeps consecutive and
+timer-window counters in SQLite (`flood_state`, `flood_windows`, `flood_events`) so a
+fresh isolate cannot reset them. Replies are the upstream literals: `/flood` status
+card (`Consecutive / Timer / Action / Clear tracked flood messages`), `🌊 Usage:
+/setflood &lt;2–100/off/no&gt;; …`, `🌊 Antiflood settings saved to MongoDB. Use /flood
+to inspect.`, `⚠️ Antiflood settings were not confirmed saved. …`, and the confirmed
+notice `🌊 Antiflood action confirmed: <b>{action}</b> for {mention}.` The legacy
+`flood_limit` window is only migrated when an admin saves a config.
+
 `lib/cmd_guardian_extra.js` forwards `guardian.rs::on_message`:
 
 - `/guard on|off` (a duration is a *usage error*; `/setdelay` arms both timers,

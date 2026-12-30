@@ -13,6 +13,7 @@ import {
   denied,
   escapeHtmlText,
   formatDuration,
+  parseOnOff,
 } from './cmd_helpers.js';
 import { addWarn, removeLatestWarn, getWarns, resetWarns } from './content.js';
 import { setChatSetting } from './moderation.js';
@@ -275,17 +276,16 @@ export async function handleDWarn(ctx) {
   return { ok: true, action: 'dwarn', user_id: target.userId, removed_id: victim.id, index };
 }
 
+/**
+ * `/biolink <on|off>` — `handle_toggle(..., "biolink", ...)` in
+ * `src/plugins/manage/mod.rs:1930`: a chat-wide toggle for the bio-link guard,
+ * not a per-user URL editor.
+ */
 export async function handleBioLink(ctx) {
-  const target = resolveTarget(ctx.message, ctx.args, ctx.usernameLookup);
-  if (!target) return usage('biolink', 'biolink (reply) <url>');
-  const url = (ctx.args || '').trim().split(/\s+/).slice(1).join(' ');
-  const key = `bio_link:${target.userId}`;
-  const row = ctx.db?.get
-    ? await ctx.db.get('SELECT value FROM chat_settings WHERE chat_id = ? AND key = ?', [ctx.chatId, key])
-    : null;
-  if (!url) return { ok: true, action: 'biolink', user_id: target.userId, bio_link: row?.value ?? null };
-  await setChatSetting(ctx.db, ctx.chatId, key, url);
-  return { ok: true, action: 'biolink', user_id: target.userId, bio_link: url };
+  const value = parseOnOff(ctx.args);
+  if (value === null) return usage('biolink', 'biolink <on|off>');
+  await setChatSetting(ctx.db, ctx.chatId, 'biolink', value ? '1' : '0');
+  return { ok: true, action: 'biolink', enabled: value };
 }
 
 export const ADMIN_COMMANDS = Object.freeze({

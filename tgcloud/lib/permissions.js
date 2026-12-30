@@ -2,16 +2,25 @@
  * Permission & input validation helpers preserving Multi-MusicBot rules.
  */
 
+/**
+ * `chat_locks::LOCK_TYPES` — the exact upstream list. Python-only lock types
+ * (`text`, `poll`, `contact`, `location`) are still honoured by the enforcement
+ * loop when a stored row carries them, but `/lock` cannot set them.
+ */
 export const VALID_LOCK_TYPES = Object.freeze(new Set([
-  'all', 'url', 'photo', 'video', 'voice', 'audio', 'document', 'sticker',
-  'gif', 'forward', 'edit', 'media', 'bot', 'inline', 'game', 'poll',
+  'all', 'msg', 'media', 'sticker', 'gif', 'game', 'inline', 'url', 'photo',
+  'video', 'audio', 'voice', 'document', 'forward', 'bot', 'command', 'emoji',
 ]));
+
+const MAX_LOCK_INPUT = 1024;
+const MAX_LOCK_TYPES = 32;
 
 const UNIT_SECONDS = Object.freeze({
   s: 1,
   m: 60,
   h: 3600,
   d: 86400,
+  w: 604800,
 });
 
 /**
@@ -20,7 +29,7 @@ const UNIT_SECONDS = Object.freeze({
  */
 export function parseDuration(input, { minSec = 1, maxSec = 365 * 86400 } = {}) {
   if (typeof input !== 'string') return null;
-  const match = input.trim().toLowerCase().match(/^(\d+)([smhd])$/);
+  const match = input.trim().toLowerCase().match(/^(\d+)([smhdw])$/);
   if (!match) return null;
   const value = Number(match[1]);
   const unit = match[2];
@@ -54,6 +63,8 @@ export function parseLockTypes(args) {
   if (typeof args !== 'string' || !args.trim()) {
     return { valid: [], unknown: [] };
   }
+  // `chat_locks::parse_types` rejects oversized input before allocating.
+  if (args.length > MAX_LOCK_INPUT) return { valid: [], unknown: [], error: 'too_many_types' };
   const seen = new Set();
   const valid = [];
   const unknown = [];
@@ -64,6 +75,9 @@ export function parseLockTypes(args) {
       valid.push(raw);
     } else {
       unknown.push(raw);
+    }
+    if (valid.length + unknown.length > MAX_LOCK_TYPES) {
+      return { valid: [], unknown: [], error: 'too_many_types' };
     }
   }
   return { valid, unknown };

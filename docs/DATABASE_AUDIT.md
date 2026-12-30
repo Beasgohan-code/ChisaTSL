@@ -22,13 +22,14 @@ Extracted from `src/core/database/mod.rs`:
 
 In **Telegram Serverless (`tgcloud/schema.js`)**, we consolidate the 43 MongoDB collections into normalized, indexed SQLite tables:
 
-**Implemented: 36 tables in `tgcloud/schema.js`** (verified by `tests/command_parity.test.mjs`):
+**Implemented: 39 tables in `tgcloud/schema.js`** (verified by `tests/command_parity.test.mjs`):
 
 - Identity & chats: `users`, `chats`, `chat_settings`
 - Playback: `playback_sessions`, `queues`, `playlists`, `user_playlists`, `playlist_tracks`, `dj_roles`
 - Dispatch: `jobs`, `runtime_registry`, `processed_updates`
 - Guardian: `guardian_settings`, `guardian_permits`, `guardian_jobs`
 - Moderation: `chat_locks`, `chat_warns`, `chat_blacklist_words`, `chat_blacklist_stickers`, `approved_users`, `disabled_commands`
+- Antiflood: `flood_state`, `flood_windows`, `flood_events`
 - Content: `filters`, `notes`, `filter_clear_requests`, `afk_state`
 - Owner / sudo: `sudo_users`, `sudo_vars`, `blacklisted_chats`, `blocked_users`, `authorized_chats`, `connected_chats`
 - Global: `global_policies`, `global_bans`, `global_mutes`, `confirmations`
@@ -54,7 +55,7 @@ Mapping of the 43 legacy collections to these tables (one MongoDB collection →
 | `mgmt_notes` / `notes` | `notes` |
 | `mgmt_blacklists` | `chat_blacklist_words` |
 | `mgmt_blstickers` | `chat_blacklist_stickers` |
-| `mgmt_antiflood` | `chat_settings` keys `flood_*` |
+| `mgmt_antiflood` | `chat_settings` key `antiflood_v2` (JSON document) + `flood_state`, `flood_windows`, `flood_events` |
 | `mgmt_afk` | `afk_state` |
 | `mgmt_connections` | `connected_chats` |
 | `assistants` | `assistant_assignments` + `runtime_registry` |
