@@ -112,7 +112,14 @@ export default async function handleRuntimeEvent(req, ctx = {}) {
           chat_id: chatId,
           text: caption,
           parse_mode: 'HTML',
-          reply_markup: buildPlayerKeyboard({ paused: false, autoplay: true }),
+          reply_markup: buildPlayerKeyboard({
+            chatId,
+            vidid: String(res.track?.vidid ?? res.track?.track_id ?? '0'),
+            paused: false,
+            autoplay: true,
+            positionSec: Number(res.session?.position_sec ?? 0),
+            durationSec: Number(res.track?.duration_sec ?? 0),
+          }),
         });
       }
       return { ok: true, accepted: event.type, track: res.track, fence_token: res.fence_token };

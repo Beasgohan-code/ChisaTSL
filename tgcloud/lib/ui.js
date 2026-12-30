@@ -144,6 +144,8 @@ export function buildPlayerCaption({
 }
 
 export function buildPlayerKeyboard({
+  chatId = 0,
+  vidid = '0',
   paused = false,
   autoplay = true,
   positionSec = 0,
@@ -151,52 +153,123 @@ export function buildPlayerKeyboard({
   premiumEmojis = true,
 } = {}) {
   const stopBtn = {
-    text: premiumEmojis ? 'Stop' : '⏹ Stop',
-    callback_data: 'player:stop',
+    text: premiumEmojis ? 'sᴛᴏᴘ' : '⏹ sᴛᴏᴘ',
+    callback_data: `ADMIN Stop|${chatId}`,
     style: 'danger',
   };
   if (premiumEmojis) {
     stopBtn.icon_custom_emoji_id = STOP_CUSTOM_EMOJI_ID;
   }
 
-  // Exact 6-row layout from Multi-MusicBot
+  // Exact `rich_panels::main_rows` — 6 rows, upstream callback IDs.
   return {
     inline_keyboard: [
-      [
-        {
-          text: `${buildProgressBar(positionSec, durationSec)}`,
-          callback_data: 'player:progress',
-          style: paused ? 'primary' : 'success',
-        },
-      ],
+      [{
+        text: `${formatClock(positionSec)} ${buildProgressBar(positionSec, durationSec)} ${formatClock(durationSec)}`,
+        callback_data: 'GetTimer',
+        style: paused ? 'primary' : 'success',
+      }],
       [
         paused
-          ? { text: 'Resume', callback_data: 'player:resume', style: 'success' }
-          : { text: 'Pause', callback_data: 'player:pause', style: 'primary' },
-        { text: 'Skip', callback_data: 'player:skip', style: 'primary' },
+          ? { text: 'ʀᴇsᴜᴍᴇ', callback_data: `ADMIN Pp|${chatId}`, style: 'success' }
+          : { text: 'ᴘᴀᴜsᴇ', callback_data: `ADMIN Pp|${chatId}`, style: 'primary' },
+        { text: 'sᴋɪᴘ', callback_data: `ADMIN Skip|${chatId}`, style: 'primary' },
       ],
       [
-        { text: 'Replay', callback_data: 'player:replay', style: 'primary' },
+        { text: 'ʀᴇᴘʟᴀʏ', callback_data: `ADMIN Replay|${chatId}`, style: 'primary' },
         stopBtn,
       ],
       [
-        { text: 'Playlist', callback_data: 'player:playlist', style: 'success' },
+        { text: 'ᴘʟᴀʏʟɪsᴛ', callback_data: `add_playlist ${vidid}`, style: 'success' },
         {
-          text: autoplay ? 'Autoplay: ON' : 'Autoplay: OFF',
-          callback_data: 'player:autoplay',
+          text: autoplay ? 'ᴀᴜᴛᴏ : ᴏɴ' : 'ᴀᴜᴛᴏ : ᴏғғ',
+          callback_data: `AutoplayToggle|${chatId}`,
           style: autoplay ? 'success' : 'primary',
         },
       ],
       [
-        { text: 'Controls', callback_data: 'player:controls', style: 'primary' },
-        { text: 'Suggestions', callback_data: 'player:suggestions', style: 'primary' },
+        { text: 'ᴍᴇɴᴜ', callback_data: `PanelMarkup ${vidid}|${chatId}`, style: 'primary' },
+        { text: 'sᴜɢɢᴇsᴛ', callback_data: `GetSuggestions|${chatId}`, style: 'primary' },
       ],
       [
-        { text: 'Queue', callback_data: 'player:queue', style: 'primary' },
-        { text: 'Close', callback_data: 'player:close', style: 'danger' },
+        { text: 'ǫᴜᴇᴜᴇ', callback_data: `GetQueued g|${vidid}`, style: 'primary' },
+        { text: 'ᴄʟᴏsᴇ', callback_data: 'close', style: 'danger' },
       ],
     ],
   };
+}
+
+/**
+ * Exact `rich_panels::menu_pages_rows` — the 3-page Controls menu
+ * (`PanelMarkup`), each page with Prev / Back / Next navigation.
+ */
+export function buildControlsMenuKeyboard({
+  chatId = 0,
+  vidid = '0',
+  page = 0,
+  paused = false,
+} = {}) {
+  const p = ((page % 3) + 3) % 3;
+  const nav = (pageIndex) => [
+    { text: 'ᴘʀᴇᴠ', callback_data: `Pages Back|${pageIndex}|${vidid}|${chatId}`, style: 'primary' },
+    { text: 'ʙᴀᴄᴋ', callback_data: `MainMarkup ${vidid}|${chatId}`, style: 'primary' },
+    { text: 'ɴᴇxᴛ', callback_data: `Pages Forw|${pageIndex}|${vidid}|${chatId}`, style: 'primary' },
+  ];
+
+  if (p === 0) {
+    return {
+      inline_keyboard: [
+        [
+          paused
+            ? { text: 'ʀᴇsᴜᴍᴇ', callback_data: `ADMIN Pp|${chatId}`, style: 'success' }
+            : { text: 'ᴘᴀᴜsᴇ', callback_data: `ADMIN Pp|${chatId}`, style: 'primary' },
+          { text: 'sᴋɪᴘ', callback_data: `ADMIN Skip|${chatId}`, style: 'primary' },
+          { text: 'sᴛᴏᴘ', callback_data: `ADMIN Stop|${chatId}`, style: 'danger' },
+        ],
+        [
+          { text: 'ǫᴜᴇᴜᴇ', callback_data: `GetQueued g|${vidid}`, style: 'primary' },
+          { text: 'ʟᴏᴏᴘ', callback_data: `ADMIN Loop|${chatId}`, style: 'primary' },
+        ],
+        nav(0),
+      ],
+    };
+  }
+  if (p === 1) {
+    return {
+      inline_keyboard: [
+        [
+          { text: 'ᴍᴜᴛᴇ', callback_data: `ADMIN Mute|${chatId}`, style: 'danger' },
+          { text: 'ᴜɴᴍᴜᴛᴇ', callback_data: `ADMIN Unmute|${chatId}`, style: 'success' },
+        ],
+        [
+          { text: 'sʜᴜғғʟᴇ', callback_data: `ADMIN Shuffle|${chatId}`, style: 'primary' },
+          { text: 'ᴠᴏᴛᴇ-sᴋɪᴘ', callback_data: `VSkip|${chatId}`, style: 'primary' },
+        ],
+        nav(1),
+      ],
+    };
+  }
+  return {
+    inline_keyboard: [
+      [
+        { text: '-10s', callback_data: `ADMIN 1|${chatId}`, style: 'primary' },
+        { text: '+10s', callback_data: `ADMIN 2|${chatId}`, style: 'primary' },
+      ],
+      [
+        { text: '-30s', callback_data: `ADMIN 3|${chatId}`, style: 'primary' },
+        { text: '+30s', callback_data: `ADMIN 4|${chatId}`, style: 'primary' },
+      ],
+      nav(2),
+    ],
+  };
+}
+
+/** `mm:ss` clock label used inside the progress button. */
+export function formatClock(seconds) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return '00:00';
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
 /**

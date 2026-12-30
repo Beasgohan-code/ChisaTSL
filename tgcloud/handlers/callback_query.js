@@ -20,6 +20,12 @@ import {
   buildSupportGroupMarkup,
 } from '../lib/ui.js';
 import { parseHelpCallback, helpKeyboardRows, helpBodyWithExtras } from '../lib/help.js';
+import {
+  buildPlayerKeyboard,
+  buildControlsMenuKeyboard,
+} from '../lib/ui.js';
+import { makeJob } from '../lib/jobs.js';
+import { addTrackToPlaylist, listPlaylists } from '../lib/playlists.js';
 import { t } from '../lib/i18n.js';
 
 const AUDIO_QUALITIES = new Set(['LOW', 'MEDIUM', 'HIGH', 'STUDIO']);
@@ -377,9 +383,201 @@ export default async function handleCallbackQuery(query, ctx = {}) {
     return { ok: true, action: data };
   }
 
-  // --- Player controls ---
+  // --- Player panel: exact `rich_panels` callback IDs ---
+
+  const enqueuePanelJob = async (type, payload = {}) => {
+    const job = makeJob({
+      type,
+      chatId,
+      idempotencyKey: `${type}:${chatId}:${query.id}`,
+      payload: { ...payload, requested_by: query.from?.id ?? 0 },
+    });
+    if (db?.run) {
+      await db.run(
+        `INSERT OR IGNORE INTO jobs
+         (job_id, idempotency_key, chat_id, type, payload_json, status, attempts, max_attempts, available_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          job.job_id, job.idempotency_key, job.chat_id, job.type, job.payload_json,
+          job.status, job.attempts, job.max_attempts, job.available_at, job.created_at, job.updated_at,
+        ],
+      );
+    }
+    return job;
+  };
+
+  const rerenderPlayer = async (vidid, targetChatId) => {
+    const session = db?.get
+      ? await db.get('SELECT status, autoplay, position_sec, duration_sec FROM playback_sessions WHERE chat_id = ?', [targetChatId])
+      : null;
+    const markup = buildPlayerKeyboard({
+      chatId: targetChatId,
+      vidid,
+      paused: (session?.status || 'idle') === 'paused',
+      autoplay: session?.autoplay !== 0,
+      positionSec: Number(session?.position_sec ?? 0),
+      durationSec: Number(session?.duration_sec ?? 0),
+    });
+    await editMarkup(markup);
+    return markup;
+  };
+
+  if (data === 'GetTimer') {
+    const session = db?.get
+      ? await db.get('SELECT position_sec, duration_sec, status FROM playback_sessions WHERE chat_id = ?', [chatId])
+      : null;
+    await answer(`${Number(session?.position_sec ?? 0)}s / ${Number(session?.duration_sec ?? 0)}s`);
+    return { ok: true, action: 'GetTimer', position_sec: Number(session?.position_sec ?? 0) };
+  }
+
+  // `ADMIN <Action>|<chat_id>` — the transport buttons inside the panel.
+  if (data.startsWith('ADMIN ')) {
+    const [head, chatRaw] = data.slice('ADMIN '.length).split('|');
+    const targetChatId = Number(chatRaw) || chatId;
+    const ADMIN_ACTIONS = {
+      Pp: 'runtime.toggle_pause',
+      Skip: 'runtime.skip',
+      Replay: 'runtime.replay',
+      Stop: 'runtime.stop',
+      Mute: 'runtime.mute',
+      Unmute: 'runtime.unmute',
+      Shuffle: 'runtime.shuffle',
+      Loop: 'runtime.loop',
+      '1': 'runtime.seekback',
+      '2': 'runtime.seek',
+      '3': 'runtime.seekback',
+      '4': 'runtime.seek',
+    };
+    const SECONDS = { '1': 10, '2': 10, '3': 30, '4': 30 };
+    const type = ADMIN_ACTIONS[head];
+    if (!type) {
+      await answer(t('unknown_callback'), true);
+      return { ok: false, action: 'ADMIN', error: 'unknown_action', head };
+    }
+    const job = await enqueuePanelJob(type, {
+      action: head,
+      seek_seconds: SECONDS[head] ?? null,
+      target_chat_id: targetChatId,
+    });
+    await answer();
+    return { ok: true, action: 'ADMIN', admin_action: head, job_id: job.job_id, chat_id: targetChatId };
+  }
+
+  if (data.startsWith('VSkip|')) {
+    const targetChatId = Number(data.slice('VSkip|'.length)) || chatId;
+    const job = await enqueuePanelJob('runtime.voteskip', { target_chat_id: targetChatId });
+    await answer();
+    return { ok: true, action: 'VSkip', job_id: job.job_id };
+  }
+
+  if (data.startsWith('add_playlist ')) {
+    const vidid = data.slice('add_playlist '.length);
+    const session = db?.get
+      ? await db.get('SELECT current_track_json FROM playback_sessions WHERE chat_id = ?', [chatId])
+      : null;
+    let track = null;
+    try {
+      track = session?.current_track_json ? JSON.parse(session.current_track_json) : null;
+    } catch {
+      track = null;
+    }
+    if (!track) {
+      await answer(t('queue_empty'), true);
+      return { ok: false, action: 'add_playlist', error: 'no_current_track', vidid };
+    }
+    const page = await listPlaylists(db, query.from?.id ?? 0, { page: 1, pageSize: 1 });
+    let playlist = page.items?.[0];
+    if (!playlist) {
+      const { createPlaylist } = await import('../lib/playlists.js');
+      const created = await createPlaylist(db, query.from?.id ?? 0, 'Saved');
+      playlist = { playlist_id: created.playlist_id ?? created.id };
+    }
+    const added = await addTrackToPlaylist(db, query.from?.id ?? 0, playlist.playlist_id, track);
+    await answer('Saved to playlist');
+    return { ok: true, action: 'add_playlist', vidid, playlist_id: playlist.playlist_id, added };
+  }
+
+  // `PanelMarkup <vidid>|<chat>` → 3-page controls menu, page 0.
+  if (data.startsWith('PanelMarkup ')) {
+    const [vidid, chatRaw] = data.slice('PanelMarkup '.length).split('|');
+    const targetChatId = Number(chatRaw) || chatId;
+    const session = db?.get
+      ? await db.get('SELECT status FROM playback_sessions WHERE chat_id = ?', [targetChatId])
+      : null;
+    const markup = buildControlsMenuKeyboard({
+      chatId: targetChatId,
+      vidid,
+      page: 0,
+      paused: (session?.status || 'idle') === 'paused',
+    });
+    await editMarkup(markup);
+    await answer();
+    return { ok: true, action: 'PanelMarkup', page: 0, vidid };
+  }
+
+  // `MainMarkup <vidid>|<chat>` → back to the main player.
+  if (data.startsWith('MainMarkup ')) {
+    const [vidid, chatRaw] = data.slice('MainMarkup '.length).split('|');
+    const targetChatId = Number(chatRaw) || chatId;
+    await rerenderPlayer(vidid, targetChatId);
+    await answer();
+    return { ok: true, action: 'MainMarkup', vidid };
+  }
+
+  if (data.startsWith('Pages Back|') || data.startsWith('Pages Forw|')) {
+    const forward = data.startsWith('Pages Forw|');
+    const [, pageRaw, vidid, chatRaw] = data.split('|');
+    const targetChatId = Number(chatRaw) || chatId;
+    const page = (Number(pageRaw) || 0) + (forward ? 1 : -1);
+    const session = db?.get
+      ? await db.get('SELECT status FROM playback_sessions WHERE chat_id = ?', [targetChatId])
+      : null;
+    const markup = buildControlsMenuKeyboard({
+      chatId: targetChatId,
+      vidid,
+      page,
+      paused: (session?.status || 'idle') === 'paused',
+    });
+    await editMarkup(markup);
+    await answer();
+    return { ok: true, action: forward ? 'Pages Forw' : 'Pages Back', page: ((page % 3) + 3) % 3, vidid };
+  }
+
+  if (data.startsWith('GetSuggestions|')) {
+    const targetChatId = Number(data.slice('GetSuggestions|'.length)) || chatId;
+    const job = await enqueuePanelJob('runtime.suggestions', { target_chat_id: targetChatId });
+    await answer('Fetching suggestions…');
+    return { ok: true, action: 'GetSuggestions', job_id: job.job_id };
+  }
+
+  // Legacy `player:*` namespace kept for older messages already in chats.
   if (data.startsWith('player:')) {
     const action = data.slice('player:'.length);
+    const LEGACY = {
+      pause: 'runtime.pause',
+      resume: 'runtime.resume',
+      skip: 'runtime.skip',
+      stop: 'runtime.stop',
+      replay: 'runtime.replay',
+      autoplay: 'runtime.autoplay',
+    };
+    if (LEGACY[action]) {
+      const job = await enqueuePanelJob(LEGACY[action], { legacy: true });
+      await answer();
+      return { ok: true, action: `player_${action}`, job_id: job.job_id };
+    }
+    if (action === 'close') {
+      if (api?.deleteMessage) {
+        await api.deleteMessage({ chat_id: chatId, message_id: messageId });
+      }
+      await answer();
+      return { ok: true, action: 'close' };
+    }
+    if (action === 'queue') {
+      await editMarkup({ inline_keyboard: [[{ text: 'Back', callback_data: 'close', style: 'primary' }]] });
+      await answer();
+      return { ok: true, action: 'player_queue' };
+    }
     await answer(`Player: ${action}`);
     return { ok: true, action: `player_${action}` };
   }

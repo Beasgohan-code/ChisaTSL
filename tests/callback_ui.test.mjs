@@ -47,7 +47,10 @@ function allCallbackData() {
     ui.buildHelpGridKeyboard(0),
     ui.buildHelpGridKeyboard(1),
     ui.buildHelpGridKeyboard(0, { close: false }),
-    ui.buildPlayerKeyboard({}),
+    ui.buildPlayerKeyboard({ chatId: CHAT_ID, vidid: 'v1' }),
+    ui.buildControlsMenuKeyboard({ chatId: CHAT_ID, vidid: 'v1', page: 0 }),
+    ui.buildControlsMenuKeyboard({ chatId: CHAT_ID, vidid: 'v1', page: 1 }),
+    ui.buildControlsMenuKeyboard({ chatId: CHAT_ID, vidid: 'v1', page: 2 }),
     ui.buildSettingMarkup(),
     ui.buildAudioQualityMarkup('HIGH'),
     ui.buildVideoQualityMarkup('HD_720p'),
@@ -408,4 +411,74 @@ test('group and private /start and /help use the matching panel', async () => {
   await handleMessage({ chat: { id: 5, type: 'private' }, from: { id: 1 }, text: '/ping' }, { api, db });
   const pingMarkup = sink.filter((c) => c.method === 'sendMessage').pop().params.reply_markup;
   assert.equal(pingMarkup.inline_keyboard[0][0].text, 'Support');
+});
+
+
+test('player panel callbacks map to runtime jobs and page navigation', async () => {
+  const db = await makeDb();
+  const sink = [];
+  const api = makeApi(sink);
+  await db.run(
+    'INSERT INTO playback_sessions (chat_id, status, current_track_json, position_sec, duration_sec, autoplay, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    [CHAT_ID, 'playing', JSON.stringify({ title: 'Song', duration_sec: 200 }), 30, 200, 1, Date.now()],
+  );
+
+  const skip = await handleCallbackQuery(
+    { id: 'p1', data: `ADMIN Skip|${CHAT_ID}`, message: { chat: { id: CHAT_ID }, message_id: 3 }, from: { id: 1 } },
+    { api, db, isSudo: true },
+  );
+  assert.equal(skip.admin_action, 'Skip');
+  const job = await db.get('SELECT type FROM jobs WHERE job_id = ?', [skip.job_id]);
+  assert.equal(job.type, 'runtime.skip');
+
+  const seek = await handleCallbackQuery(
+    { id: 'p2', data: `ADMIN 1|${CHAT_ID}`, message: { chat: { id: CHAT_ID }, message_id: 3 }, from: { id: 1 } },
+    { api, db, isSudo: true },
+  );
+  assert.equal(seek.ok, true);
+  const seekJob = JSON.parse((await db.get('SELECT payload_json FROM jobs WHERE job_id = ?', [seek.job_id])).payload_json);
+  assert.equal(seekJob.seek_seconds, 10);
+
+  const vote = await handleCallbackQuery(
+    { id: 'p3', data: `VSkip|${CHAT_ID}`, message: { chat: { id: CHAT_ID }, message_id: 3 }, from: { id: 2 } },
+    { api, db },
+  );
+  assert.equal(vote.action, 'VSkip');
+
+  const timer = await handleCallbackQuery(
+    { id: 'p4', data: 'GetTimer', message: { chat: { id: CHAT_ID }, message_id: 3 }, from: { id: 2 } },
+    { api, db },
+  );
+  assert.equal(timer.position_sec, 30);
+
+  const panel = await handleCallbackQuery(
+    { id: 'p5', data: `PanelMarkup v1|${CHAT_ID}`, message: { chat: { id: CHAT_ID }, message_id: 3 }, from: { id: 2 } },
+    { api, db },
+  );
+  assert.equal(panel.action, 'PanelMarkup');
+  const panelMarkup = sink.filter((c) => c.method === 'editMessageReplyMarkup').pop().params.reply_markup;
+  assert.equal(panelMarkup.inline_keyboard[0][0].callback_data, `ADMIN Pp|${CHAT_ID}`);
+
+  const next = await handleCallbackQuery(
+    { id: 'p6', data: `Pages Forw|0|v1|${CHAT_ID}`, message: { chat: { id: CHAT_ID }, message_id: 3 }, from: { id: 2 } },
+    { api, db },
+  );
+  assert.equal(next.page, 1);
+  const nextMarkup = sink.filter((c) => c.method === 'editMessageReplyMarkup').pop().params.reply_markup;
+  assert.equal(nextMarkup.inline_keyboard[0][0].callback_data, `ADMIN Mute|${CHAT_ID}`);
+
+  const main = await handleCallbackQuery(
+    { id: 'p7', data: `MainMarkup v1|${CHAT_ID}`, message: { chat: { id: CHAT_ID }, message_id: 3 }, from: { id: 2 } },
+    { api, db },
+  );
+  assert.equal(main.action, 'MainMarkup');
+  const mainMarkup = sink.filter((c) => c.method === 'editMessageReplyMarkup').pop().params.reply_markup;
+  assert.equal(mainMarkup.inline_keyboard.length, 6);
+  assert.equal(mainMarkup.inline_keyboard[0][0].callback_data, 'GetTimer');
+
+  const suggestions = await handleCallbackQuery(
+    { id: 'p8', data: `GetSuggestions|${CHAT_ID}`, message: { chat: { id: CHAT_ID }, message_id: 3 }, from: { id: 2 } },
+    { api, db },
+  );
+  assert.equal(suggestions.ok, true);
 });

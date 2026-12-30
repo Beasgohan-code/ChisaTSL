@@ -50,6 +50,7 @@ export const TABLES_SQL = [
     status TEXT NOT NULL DEFAULT 'idle',
     current_track_json TEXT,
     position_sec INTEGER NOT NULL DEFAULT 0,
+    duration_sec INTEGER NOT NULL DEFAULT 0,
     loop_count INTEGER NOT NULL DEFAULT 0,
     autoplay INTEGER NOT NULL DEFAULT 1,
     volume INTEGER NOT NULL DEFAULT 100,

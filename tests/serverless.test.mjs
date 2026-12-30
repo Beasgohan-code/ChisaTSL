@@ -104,15 +104,32 @@ test('player caption & 6-row keyboard preserve Chisa presentation and Stop icon'
   assert.match(caption, /Chisa · Playing/);
   assert.match(caption, /Queue empty · \/play/);
 
-  const richKb = buildPlayerKeyboard({ paused: false, autoplay: true, premiumEmojis: true });
+  const richKb = buildPlayerKeyboard({
+    chatId: -100123, vidid: 'vid1', paused: false, autoplay: true, premiumEmojis: true,
+  });
   assert.equal(richKb.inline_keyboard.length, 6);
+  // Exact `rich_panels::main_rows` callback IDs.
+  assert.deepEqual(
+    richKb.inline_keyboard.map((row) => row.map((b) => b.callback_data)),
+    [
+      ['GetTimer'],
+      ['ADMIN Pp|-100123', 'ADMIN Skip|-100123'],
+      ['ADMIN Replay|-100123', 'ADMIN Stop|-100123'],
+      ['add_playlist vid1', 'AutoplayToggle|-100123'],
+      ['PanelMarkup vid1|-100123', 'GetSuggestions|-100123'],
+      ['GetQueued g|vid1', 'close'],
+    ],
+  );
   const stopRich = richKb.inline_keyboard[2][1];
   assert.equal(stopRich.style, 'danger');
   assert.equal(stopRich.icon_custom_emoji_id, STOP_CUSTOM_EMOJI_ID);
+  assert.match(richKb.inline_keyboard[0][0].text, /^\d{2}:\d{2} .+ \d{2}:\d{2}$/);
 
   const plainKb = buildPlayerKeyboard({ paused: true, autoplay: false, premiumEmojis: false });
-  assert.equal(plainKb.inline_keyboard[2][1].text, '⏹ Stop');
+  assert.equal(plainKb.inline_keyboard[2][1].text, '⏹ sᴛᴏᴘ');
   assert.equal(plainKb.inline_keyboard[2][1].icon_custom_emoji_id, undefined);
+  assert.equal(plainKb.inline_keyboard[1][0].text, 'ʀᴇsᴜᴍᴇ');
+  assert.equal(plainKb.inline_keyboard[3][1].text, 'ᴀᴜᴛᴏ : ᴏғғ');
 });
 
 test('queue engine maintains single authoritative state and monotonic fence tokens', () => {
