@@ -190,7 +190,43 @@ probe message, never callback latency.
   `sudo_logger_note`), and enabling sends the `Activity Center` test card to the
   configured `logger_id`.
 
-## 11. Command replies
+## 11. Member events: greetings, welcome-mute, join requests
+
+`handlers/chat_member.js` ports `handle_chat_member` (`src/core/bot/mod.rs:1426`)
+and `handle_my_chat_member` (`:1560`); `handlers/chat_join_request.js` ports
+`handle_chat_join_request` (`:1578`).
+
+- **`chat_member` only greets humans.** Bots return early (`reason: 'bot_member'`)
+  and non-group chats return early; `my_chat_member` owns bot add/remove and emits
+  `#Bot_Added` / `#Bot_Removed` (`GroupMembership`) plus served-chat registration.
+- **Placeholders** match `format_member_template`: `{first}`, `{last}`,
+  `{fullname}`, `{username}`, `{mention}`, `{id}`, `{chatname}`, `{chatid}`,
+  `{count}`, `{botuser}` — every value HTML-escaped, `{mention}` kept as a live
+  `tg://user?id=` link, `{count}` fetched from `getChatMemberCount` only when the
+  template uses it. `welcome_default` / `goodbye_default` (`this_group` for an
+  untitled chat) are the fallbacks; output is `truncate_html(text, 4096)`.
+- **Settings keys** are the upstream ones: `welcome_on`, `welcome_text`,
+  `cleanwelcome`, `welcomemute`, `goodbye_on`, `goodbye_text`, `cleangoodbye`,
+  `raid`, `joinrequest`, with `last_welcome_msg` / `last_goodbye_msg` tracking the
+  previous greeting so clean mode can delete it.
+- **Welcome-mute** restricts first (`can_send_messages: false`), appends
+  `verify_tap` and sends a `verify_btn` (`I am human — Verify`) button with
+  callback `verify:<uid>`; the same branch also accepts `mgmt:wverify:<uid>`.
+- **Verify callback** only answers the muted user (`verify_not_for_you` for anyone
+  else), restores the chat's default permissions (or `standard_member_perms`),
+  clears the keyboard and toasts `verify_done` / `verify_unmute_failed`.
+- **Join requests**: `/raid on` declines owner/sudo/approved-exempt users first;
+  `/joinrequest on` posts `joinreq_new` + optional `joinreq_bio` with
+  `joinreq_approve_btn` / `joinreq_dismiss_btn` → `joinreq:approve:<uid>` /
+  `joinreq:dismiss:<uid>` (aliases `mgmt:jr:ok:` / `mgmt:jr:no:`). Only
+  moderators may press them (`joinreq_admin_only`); on success the card is edited
+  to `joinreq_by` with `joinreq_approved` / `joinreq_dismissed` and the keyboard
+  dropped, then `done_word` is toasted.
+- **Global gates** run before any callback work: a gbanned presser gets
+  `cb_gbanned`, and `maintenance=1` in chat `0` answers `cb_maintenance` (both
+  alerts), exactly like the upstream preamble.
+
+## 12. Command replies
 
 `tgcloud/lib/replies.js` renders an answer for **every** command result:
 
@@ -204,7 +240,7 @@ probe message, never callback latency.
 - handlers that already send (e.g. `ping`, `stats`, `/settings`, moderation `say()`)
   are left untouched — the renderer only fires when a handler stayed silent.
 
-## 12. Activity cards (log channel)
+## 13. Activity cards (log channel)
 
 `logger.js` ports `event_card` variants verbatim: `#New_Start`/`#New_User`
 (`identity_card`), `#New_Group`, `#Bot_Added`/`#Bot_Removed`, `🎧 #Playing ·
@@ -215,7 +251,7 @@ Transport accepted`, `#Playback_Not_Accepted`, `#Voice_Released`, `#Voice_Action
 `split_once(' ')`-style stripped exactly like upstream `activity_card`, and
 `safe_label` drops link/secret-like text.
 
-## 13. Callback namespace (all dispatched)
+## 14. Callback namespace (all dispatched)
 
 - Help: `help_menu`, `settings_back_helper`, `help_prev(<p>,<c>)`,
   `help_next(<p>,<c>)`, `help_helper(<Key>,<p>,<c>)`, `help_module(<name>,<p>,<c>)`
@@ -234,6 +270,8 @@ Transport accepted`, `#Playback_Not_Accepted`, `#Voice_Released`, `#Voice_Action
   `queue_back_timer <cplay>`
 - Stats: `TopOverall`, `TOPMARKUPGET`, `GetStatsNow <tab>|Global`, `GlobalStats`,
   `bot_stats_sudo`
+- Member events: `verify:<uid>` (`mgmt:wverify:<uid>`), `joinreq:approve:<uid>`,
+  `joinreq:dismiss:<uid>` (`mgmt:jr:ok:<uid>`, `mgmt:jr:no:<uid>`)
 
 `tests/callback_ui.test.mjs` iterates every `callback_data` emitted by every
 builder in `tgcloud/lib/ui.js` and asserts `callback_query.js` handles it — a new

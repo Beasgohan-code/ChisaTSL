@@ -1,13 +1,22 @@
 /**
- * Telegram Serverless update handler: `handlers/chat_member.js`
- * Welcome / goodbye greetings, welcome-mute, clean-welcome and activity logging —
- * parity with the `chat_member` branch of `src/core/bot/mod.rs`.
+ * Telegram Serverless update handlers for member/membership changes.
+ *
+ * Exact port of `handle_chat_member` + `handle_my_chat_member`
+ * (`src/core/bot/mod.rs:1426` and `:1560`):
+ *  - `chat_member` only handles **human** joins/leaves (bots return early),
+ *  - greetings use `format_member_template` with the same `{first}`/`{last}`/
+ *    `{fullname}`/`{username}`/`{mention}`/`{id}`/`{chatname}`/`{chatid}`/
+ *    `{count}`/`{botuser}` slots, HTML-escaped and truncated to 4096,
+ *  - `welcomemute` restricts first and posts a `verify:<id>` button,
+ *  - `cleanwelcome`/`cleangoodbye` delete the previous greeting,
+ *  - `my_chat_member` emits `#Bot_Added`/`#Bot_Removed` cards and registers the
+ *    served chat on add.
  */
-
-import { formatActivityCard } from '../lib/logger.js';
-
-const DEFAULT_WELCOME = '👋 Welcome {mention} to <b>{chat}</b>!';
-const DEFAULT_GOODBYE = '👋 {first} left <b>{chat}</b>.';
+import { activityEventCard } from '../lib/logger.js';
+import { tr } from '../lib/i18n.js';
+import { truncateHtml } from '../lib/rich_msg.js';
+import { escapeHtml } from '../lib/premium_emoji.js';
+import { pbtn } from '../lib/panels.js';
 
 async function getSetting(db, chatId, key, fallback = null) {
   if (!db?.get) return fallback;
@@ -24,121 +33,188 @@ async function setSetting(db, chatId, key, value) {
   );
 }
 
-function render(template, vars) {
-  return String(template).replace(/\{(\w+)\}/g, (match, key) => (
-    Object.prototype.hasOwnProperty.call(vars, key) ? String(vars[key]) : match
-  ));
+const truthy = (value) => value === '1' || value === 'true';
+
+/** `user_mention_html` — escaped name inside a `tg://user?id=` link. */
+function userMentionHtml(user) {
+  const name = [user?.first_name, user?.last_name].filter(Boolean).join(' ').trim() || 'User';
+  return `<a href="tg://user?id=${user?.id ?? 0}">${escapeHtml(name)}</a>`;
 }
 
-function displayName(user) {
-  if (!user) return 'Someone';
-  const name = [user.first_name, user.last_name].filter(Boolean).join(' ').trim();
-  return name || (user.username ? `@${user.username}` : 'Someone');
+/** `fill_named` — replace `{key}` slots once, never recursively. */
+function fillNamed(template, pairs) {
+  let out = String(template ?? '');
+  for (const [key, value] of pairs) {
+    out = out.replaceAll(`{${key}}`, value);
+  }
+  return out;
 }
 
-export default async function handleChatMember(update, ctx = {}) {
-  const chatId = update?.chat?.id;
-  const chatTitle = update?.chat?.title || 'this chat';
-  if (!chatId) return { ok: true, ignored: true };
+/**
+ * `format_member_template` — every substituted value is escaped except the
+ * pre-built mention link, and user text is never re-scanned for placeholders.
+ */
+export function formatMemberTemplate(template, user, chatTitle, chatId, count, botUsername) {
+  const fullName = [user?.first_name, user?.last_name].filter(Boolean).join(' ').trim();
+  return fillNamed(template, [
+    ['first', escapeHtml(user?.first_name ?? '')],
+    ['last', escapeHtml(user?.last_name ?? '')],
+    ['fullname', escapeHtml(fullName)],
+    ['username', user?.username ? `@${escapeHtml(user.username)}` : ''],
+    ['mention', userMentionHtml(user)],
+    ['id', String(user?.id ?? 0)],
+    ['chatname', escapeHtml(chatTitle)],
+    ['chatid', String(chatId)],
+    ['count', count === null || count === undefined ? '?' : String(count)],
+    ['botuser', `@${escapeHtml(botUsername ?? '')}`],
+  ]);
+}
 
+const ACTIVE = new Set(['member', 'administrator', 'creator', 'restricted']);
+const OWNER_LIKE = new Set(['member', 'administrator', 'creator']);
+
+/**
+ * `chat_member` update: greetings, goodbye, welcome-mute, clean-welcome.
+ */
+export async function handleChatMemberUpdate(update, ctx = {}) {
+  const chat = update?.chat;
+  const chatId = chat?.id;
+  if (!chat?.type || !['group', 'supergroup'].includes(chat.type)) {
+    return { ok: true, ignored: true, reason: 'not_group' };
+  }
+  const lang = ctx.lang || 'en';
   const db = ctx.db;
   const api = ctx.api;
+  const user = update?.new_chat_member?.user;
+  if (user?.is_bot) return { ok: true, ignored: true, reason: 'bot_member', chat_id: chatId };
+
   const oldStatus = update?.old_chat_member?.status;
   const newStatus = update?.new_chat_member?.status;
-  const user = update?.new_chat_member?.user;
-  if (!user) return { ok: true, chat_id: chatId, status: newStatus || 'unknown' };
+  const joined = (!ACTIVE.has(oldStatus) || oldStatus === 'restricted')
+    && ACTIVE.has(newStatus) && newStatus !== 'restricted';
+  const leftMembership = ACTIVE.has(oldStatus) && newStatus === 'left';
+  if (!joined && !leftMembership) return { ok: true, ignored: true, chat_id: chatId };
 
-  const wasMember = ['member', 'administrator', 'creator', 'restricted'].includes(oldStatus);
-  const isMember = ['member', 'administrator', 'creator', 'restricted'].includes(newStatus);
-  const joined = !wasMember && isMember;
-  const left = wasMember && ['left', 'kicked'].includes(newStatus);
-
-  let sent = null;
-  let action = 'noop';
+  const chatTitle = chat.title || tr('this_group', lang);
 
   if (joined) {
-    action = 'welcome';
-    const mention = `<a href="tg://user?id=${user.id}">${displayName(user)}</a>`;
-    const count = db?.get
-      ? Number((await db.get('SELECT COUNT(*) AS c FROM users'))?.c ?? 0)
-      : 0;
-
-    if (user.is_bot) {
-      // Mirror the bot-added-to-group activity card.
-      const card = formatActivityCard('New_Group', { chat_id: chatId, user_id: user.id, title: chatTitle });
-      if (ctx.logChatId) {
-        await api?.sendMessage?.({ chat_id: ctx.logChatId, text: card, parse_mode: 'HTML' });
-      }
-      action = 'bot_joined';
-    } else {
-      const enabled = await getSetting(db, chatId, 'welcome_enabled', '1');
-      if (enabled === '1') {
-        const template = (await getSetting(db, chatId, 'welcome_text', '')) || DEFAULT_WELCOME;
-        const cleanMode = (await getSetting(db, chatId, 'clean_welcome', '0')) === '1';
-        const text = render(template, {
-          first: displayName(user),
-          mention,
-          username: user.username ? `@${user.username}` : displayName(user),
-          id: user.id,
-          chat: chatTitle,
-          count,
-        });
-        if (cleanMode) {
-          const previous = await getSetting(db, chatId, 'welcome_message_id', null);
-          if (previous) {
-            await api?.deleteMessage?.({ chat_id: chatId, message_id: Number(previous) });
-          }
-        }
-        if (api?.sendMessage) {
-          const message = await api.sendMessage({ chat_id: chatId, text, parse_mode: 'HTML' });
-          // Always remember the latest greeting so /cleanwelcome can remove it later.
-          if (message?.message_id) {
-            await setSetting(db, chatId, 'welcome_message_id', message.message_id);
-          }
-        }
-        sent = text;
-      }
-      if ((await getSetting(db, chatId, 'welcome_mute', '0')) === '1') {
+    const welcomeOn = truthy(await getSetting(db, chatId, 'welcome_on', '1'));
+    const welcomeMute = truthy(await getSetting(db, chatId, 'welcomemute', '0'));
+    if (!welcomeOn && !welcomeMute) {
+      return { ok: true, action: 'noop', chat_id: chatId, reason: 'welcome_off' };
+    }
+    let markup = null;
+    if (welcomeMute) {
+      try {
         await api?.restrictChatMember?.({
           chat_id: chatId,
           user_id: user.id,
           permissions: { can_send_messages: false },
-          until_date: Math.floor(Date.now() / 1000) + 3600,
         });
-      }
-      const card = formatActivityCard('New_User', { chat_id: chatId, user_id: user.id, title: displayName(user) });
-      if (ctx.logChatId) {
-        await api?.sendMessage?.({ chat_id: ctx.logChatId, text: card, parse_mode: 'HTML' });
+        markup = {
+          inline_keyboard: [[pbtn(tr('verify_btn', lang), `verify:${user.id}`, 'success', 'CHECK_CIRCLE')]],
+        };
+      } catch {
+        markup = null;
       }
     }
-  } else if (left) {
-    action = 'goodbye';
-    const enabled = await getSetting(db, chatId, 'goodbye_enabled', '1');
-    if (enabled === '1') {
-      const template = (await getSetting(db, chatId, 'goodbye_text', '')) || DEFAULT_GOODBYE;
-      const cleanMode = (await getSetting(db, chatId, 'clean_goodbye', '0')) === '1';
-      const text = render(template, {
-        first: displayName(user),
-        mention: displayName(user),
-        username: user.username ? `@${user.username}` : displayName(user),
-        id: user.id,
-        chat: chatTitle,
+    if (truthy(await getSetting(db, chatId, 'cleanwelcome', '0'))) {
+      const last = Number(await getSetting(db, chatId, 'last_welcome_msg', '0'));
+      if (last > 0) await api?.deleteMessage?.({ chat_id: chatId, message_id: last });
+    }
+    const configured = await getSetting(db, chatId, 'welcome_text', '');
+    const template = configured && configured.trim() ? configured : tr('welcome_default', lang);
+    const count = template.includes('{count')
+      ? Number((await api?.getChatMemberCount?.({ chat_id: chatId })) ?? 0) || null
+      : null;
+    let text = formatMemberTemplate(template, user, chatTitle, chatId, count, ctx.botUsername);
+    if (welcomeMute && markup) text += tr('verify_tap', lang);
+    let sentId = null;
+    if (api?.sendMessage) {
+      const sent = await api.sendMessage({
+        chat_id: chatId,
+        text: truncateHtml(text, 4096),
+        parse_mode: 'HTML',
+        ...(markup ? { reply_markup: markup } : {}),
       });
-      if (cleanMode) {
-        const previous = await getSetting(db, chatId, 'goodbye_message_id', null);
-        if (previous) {
-          await api?.deleteMessage?.({ chat_id: chatId, message_id: Number(previous) });
-        }
-      }
-      if (api?.sendMessage) {
-        const message = await api.sendMessage({ chat_id: chatId, text, parse_mode: 'HTML' });
-        if (message?.message_id) {
-          await setSetting(db, chatId, 'goodbye_message_id', message.message_id);
-        }
-      }
-      sent = text;
+      sentId = sent?.message_id ?? null;
+      if (sentId) await setSetting(db, chatId, 'last_welcome_msg', sentId);
     }
+    return {
+      ok: true,
+      action: 'welcome',
+      chat_id: chatId,
+      user_id: user.id,
+      message_id: sentId,
+      welcome_mute: welcomeMute,
+    };
   }
 
-  return { ok: true, action, chat_id: chatId, user_id: user.id, status: newStatus || 'unknown', sent };
+  if (!truthy(await getSetting(db, chatId, 'goodbye_on', '1'))) {
+    return { ok: true, action: 'noop', chat_id: chatId, reason: 'goodbye_off' };
+  }
+  const configured = await getSetting(db, chatId, 'goodbye_text', '');
+  const template = configured && configured.trim() ? configured : tr('goodbye_default', lang);
+  const leaving = update?.old_chat_member?.user ?? user;
+  const count = template.includes('{count')
+    ? Number((await api?.getChatMemberCount?.({ chat_id: chatId })) ?? 0) || null
+    : null;
+  const text = formatMemberTemplate(template, leaving, chatTitle, chatId, count, ctx.botUsername);
+  if (truthy(await getSetting(db, chatId, 'cleangoodbye', '0'))) {
+    const last = Number(await getSetting(db, chatId, 'last_goodbye_msg', '0'));
+    if (last > 0) await api?.deleteMessage?.({ chat_id: chatId, message_id: last });
+  }
+  let sentId = null;
+  if (api?.sendMessage) {
+    const sent = await api.sendMessage({ chat_id: chatId, text: truncateHtml(text, 4096), parse_mode: 'HTML' });
+    sentId = sent?.message_id ?? null;
+    if (sentId) await setSetting(db, chatId, 'last_goodbye_msg', sentId);
+  }
+  return { ok: true, action: 'goodbye', chat_id: chatId, user_id: leaving?.id, message_id: sentId };
 }
+
+/**
+ * `my_chat_member` update: bot added/removed cards + served-chat registration.
+ */
+export async function handleMyChatMemberUpdate(update, ctx = {}) {
+  const chat = update?.chat;
+  const chatId = chat?.id;
+  if (!chat?.type || !['group', 'supergroup'].includes(chat.type)) {
+    return { ok: true, ignored: true, reason: 'not_group' };
+  }
+  const was = OWNER_LIKE.has(update?.old_chat_member?.status);
+  const now = OWNER_LIKE.has(update?.new_chat_member?.status);
+  if (was === now) return { ok: true, ignored: true, chat_id: chatId };
+
+  const title = chat.title || 'Group';
+  const card = activityEventCard({ type: 'GroupMembership', chat_id: chatId, title, added: now });
+  if (ctx.logChatId && ctx.api?.sendMessage) {
+    await ctx.api.sendMessage({ chat_id: ctx.logChatId, text: card, parse_mode: 'HTML' });
+  }
+  if (now && ctx.db?.run) {
+    await ctx.db.run(
+      `INSERT INTO chats (chat_id, title, username, lang, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(chat_id) DO UPDATE SET title = excluded.title, updated_at = excluded.updated_at`,
+      [chatId, title, chat.username ?? null, ctx.lang || 'en', Date.now(), Date.now()],
+    );
+  }
+  return { ok: true, action: now ? 'bot_added' : 'bot_removed', chat_id: chatId, card };
+}
+
+/**
+ * Default export: `chat_member` and `my_chat_member` share the exact same update
+ * shape, so the runtime tells them apart. Either pass the wrapped payload
+ * (`{ chat_member: {...} }` / `{ my_chat_member: {...} }`) or supply `ctx.botId`
+ * (the subject of a `my_chat_member` update is the bot itself).
+ */
+export default async function handleChatMember(update, ctx = {}) {
+  if (update?.my_chat_member) return handleMyChatMemberUpdate(update.my_chat_member, ctx);
+  if (update?.chat_member) return handleChatMemberUpdate(update.chat_member, ctx);
+  const subjectId = update?.new_chat_member?.user?.id ?? update?.old_chat_member?.user?.id;
+  const botId = ctx.botId ?? ctx.botUserId;
+  if (botId && subjectId === botId) return handleMyChatMemberUpdate(update, ctx);
+  return handleChatMemberUpdate(update, ctx);
+}
+
+export { formatMemberTemplate as renderMemberTemplate };

@@ -97,7 +97,7 @@ These are **not required** for the bot to run:
 ## 5. Verifying configuration
 
 ```bash
-npm test                        # 47 tests, no network, no secrets
+npm test                        # 49 tests, no network, no secrets
 node scripts/audit_replies.mjs   # 502 dispatches → answered/silent/errors
 npx tgcloud diff                # shows exactly what will deploy
 curl https://<deployment>/health # { ok: true, playback: "not_checked" }

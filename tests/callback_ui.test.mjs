@@ -36,6 +36,11 @@ function makeApi(sink) {
     answerCallbackQuery: rec('answerCallbackQuery'),
     deleteMessage: rec('deleteMessage'),
     getChatMember: async () => ({ status: 'administrator' }),
+    getChat: async () => ({ id: CHAT_ID, permissions: { can_send_messages: true } }),
+    getChatMemberCount: async () => 42,
+    restrictChatMember: rec('restrictChatMember'),
+    approveChatJoinRequest: rec('approveChatJoinRequest'),
+    declineChatJoinRequest: rec('declineChatJoinRequest'),
     answerInlineQuery: rec('answerInlineQuery'),
   };
 }
@@ -253,7 +258,7 @@ test('welcome and goodbye greetings render placeholders and honour clean mode', 
   };
 
   await handleMessage(
-    { chat: { id: CHAT_ID, type: 'supergroup', title: 'Chisa HQ' }, from: { id: 2, first_name: 'Admin' }, text: '/setwelcome Hi {mention}, welcome to <b>{chat}</b> ({count} here)' },
+    { chat: { id: CHAT_ID, type: 'supergroup', title: 'Chisa HQ' }, from: { id: 2, first_name: 'Admin' }, text: '/setwelcome Hi {mention}, welcome to <b>{chatname}</b> ({count} here)' },
     { api, db },
   );
 
@@ -267,7 +272,17 @@ test('welcome and goodbye greetings render placeholders and honour clean mode', 
   );
   assert.equal(joined.action, 'welcome');
   const welcomeText = sink.filter((c) => c.method === 'sendMessage').pop().params.text;
-  assert.match(welcomeText, /Hi <a href="tg:\/\/user\?id=555">Nina<\/a>, welcome to <b>Chisa HQ<\/b>/);
+  assert.match(welcomeText, /Hi <a href="tg:\/\/user\?id=555">Nina<\/a>, welcome to <b>Chisa HQ<\/b> \(42 here\)/);
+  // Bot joins are ignored by `chat_member` — only humans are greeted.
+  const botJoin = await handleChatMember(
+    {
+      chat: { id: CHAT_ID, type: 'supergroup', title: 'Chisa HQ' },
+      old_chat_member: { status: 'left', user: { id: 777, first_name: 'Helper', is_bot: true } },
+      new_chat_member: { status: 'member', user: { id: 777, first_name: 'Helper', is_bot: true } },
+    },
+    { api, db },
+  );
+  assert.equal(botJoin.reason, 'bot_member');
 
   // Clean-welcome deletes the previous greeting before sending the next one.
   await handleMessage(
@@ -295,6 +310,96 @@ test('welcome and goodbye greetings render placeholders and honour clean mode', 
   assert.equal(goodbye.action, 'goodbye');
   const goodbyeText = sink.filter((c) => c.method === 'sendMessage').pop().params.text;
   assert.match(goodbyeText, /Pia left <b>Chisa HQ<\/b>/);
+});
+
+test('welcomemute mutes, posts the verify button, and verify unmutes the member', async () => {
+  const db = await makeDb();
+  const sink = [];
+  const api = makeApi(sink);
+
+  await handleMessage(
+    { chat: { id: CHAT_ID, type: 'supergroup', title: 'Chisa HQ' }, from: { id: 2, first_name: 'Admin' }, text: '/welcomemute on' },
+    { api, db },
+  );
+  const joined = await handleChatMember(
+    {
+      chat: { id: CHAT_ID, type: 'supergroup', title: 'Chisa HQ' },
+      old_chat_member: { status: 'left', user: { id: 601, first_name: 'Mira' } },
+      new_chat_member: { status: 'member', user: { id: 601, first_name: 'Mira' } },
+    },
+    { api, db },
+  );
+  assert.equal(joined.welcome_mute, true);
+  const restrict = sink.find((c) => c.method === 'restrictChatMember');
+  assert.equal(restrict.params.user_id, 601);
+  assert.equal(restrict.params.permissions.can_send_messages, false);
+  const greeting = sink.filter((c) => c.method === 'sendMessage').pop().params;
+  assert.match(greeting.text, /Tap <b>Verify<\/b> below to start chatting/);
+  assert.equal(greeting.reply_markup.inline_keyboard[0][0].callback_data, 'verify:601');
+
+  // A different member cannot press the button.
+  const stranger = await handleCallbackQuery(
+    { id: 'cv1', data: 'verify:601', from: { id: 999, first_name: 'Eve' }, message: { chat: { id: CHAT_ID, type: 'supergroup' }, message_id: 12 } },
+    { api, db },
+  );
+  assert.equal(stranger.error, 'not_for_you');
+  assert.equal(sink.filter((c) => c.method === 'answerCallbackQuery').pop().params.text, 'This verification button is not for you.');
+
+  // The muted user un-mutes themselves; the button is removed.
+  const verified = await handleCallbackQuery(
+    { id: 'cv2', data: 'verify:601', from: { id: 601, first_name: 'Mira' }, message: { chat: { id: CHAT_ID, type: 'supergroup' }, message_id: 12 } },
+    { api, db },
+  );
+  assert.equal(verified.action, 'verified');
+  const unlocks = sink.filter((c) => c.method === 'restrictChatMember');
+  assert.deepEqual(unlocks.pop().params.permissions, { can_send_messages: true });
+  assert.deepEqual(sink.filter((c) => c.method === 'editMessageReplyMarkup').pop().params.reply_markup, { inline_keyboard: [] });
+  assert.equal(sink.filter((c) => c.method === 'answerCallbackQuery').pop().params.text, 'Verified! You can chat now.');
+});
+
+test('joinrequest posts an approve/dismiss card that moderators resolve', async () => {
+  const db = await makeDb();
+  const sink = [];
+  const api = makeApi(sink);
+
+  await handleMessage(
+    { chat: { id: CHAT_ID, type: 'supergroup', title: 'Chisa HQ' }, from: { id: 2, first_name: 'Admin' }, text: '/joinrequest on' },
+    { api, db },
+  );
+  const asked = await handleChatJoinRequest(
+    {
+      chat: { id: CHAT_ID, type: 'supergroup', title: 'Chisa HQ' },
+      from: { id: 610, first_name: 'Sam', last_name: 'Lee', username: 'sam' },
+      bio: 'lofi fan',
+    },
+    { api, db },
+  );
+  assert.equal(asked.action, 'join_request_prompt');
+  const card = sink.filter((c) => c.method === 'sendMessage').pop().params;
+  assert.match(card.text, /🔔 <b>New join request<\/b>/);
+  assert.match(card.text, /<a href="tg:\/\/user\?id=610">Sam Lee<\/a> \(<code>610<\/code>\)/);
+  assert.match(card.text, /Bio: lofi fan/);
+  assert.equal(card.reply_markup.inline_keyboard[0][0].callback_data, 'joinreq:approve:610');
+  assert.equal(card.reply_markup.inline_keyboard[0][1].callback_data, 'joinreq:dismiss:610');
+
+  const approved = await handleCallbackQuery(
+    { id: 'cj1', data: 'joinreq:approve:610', from: { id: 2, first_name: 'Admin' }, message: { chat: { id: CHAT_ID, type: 'supergroup' }, message_id: 31 } },
+    { api, db },
+  );
+  assert.equal(approved.action, 'joinreq_approved');
+  assert.equal(sink.find((c) => c.method === 'approveChatJoinRequest').params.user_id, 610);
+  const edited = sink.filter((c) => c.method === 'editMessageText').pop().params;
+  assert.match(edited.text, /✅ <b>Join request approved<\/b>/);
+  assert.match(edited.text, /By: <a href="tg:\/\/user\?id=2">Admin<\/a>/);
+  assert.deepEqual(edited.reply_markup, { inline_keyboard: [] });
+  assert.equal(sink.filter((c) => c.method === 'answerCallbackQuery').pop().params.text, 'Done!');
+
+  const dismissed = await handleCallbackQuery(
+    { id: 'cj2', data: 'mgmt:jr:no:611', from: { id: 2, first_name: 'Admin' }, message: { chat: { id: CHAT_ID, type: 'supergroup' }, message_id: 32 } },
+    { api, db },
+  );
+  assert.equal(dismissed.action, 'joinreq_dismissed');
+  assert.equal(sink.filter((c) => c.method === 'declineChatJoinRequest').pop().params.user_id, 611);
 });
 
 test('guard schedules delayed deletion jobs that guardian_sweep executes', async () => {

@@ -85,6 +85,110 @@ export default async function handleCallbackQuery(query, ctx = {}) {
     }
   };
 
+  // --- Global gates (upstream `handle_callback` preamble) ---
+  const fromId = query.from?.id;
+  if (db?.get && fromId && !ctx.isSudo) {
+    const banned = await db.get('SELECT user_id FROM global_bans WHERE user_id = ?', [fromId]);
+    if (banned) {
+      await answer(tr('cb_gbanned', lang), true);
+      return { ok: false, action: 'gbanned', error: 'gbanned' };
+    }
+  }
+  if (db?.get) {
+    const m = await db.get(
+      'SELECT value FROM chat_settings WHERE chat_id = 0 AND key = ?',
+      ['maintenance'],
+    );
+    if (m?.value === '1') {
+      await answer(tr('cb_maintenance', lang), true);
+      return { ok: false, action: 'maintenance', error: 'maintenance' };
+    }
+  }
+
+  // --- Welcome-mute verification: only the muted user themselves ---
+  const verifyUid = Number(
+    (data.startsWith('verify:') ? data.slice('verify:'.length) : null)
+      ?? (data.startsWith('mgmt:wverify:') ? data.slice('mgmt:wverify:'.length) : NaN),
+  );
+  if (Number.isFinite(verifyUid) && (data.startsWith('verify:') || data.startsWith('mgmt:wverify:'))) {
+    if (fromId !== verifyUid) {
+      await answer(tr('verify_not_for_you', lang), true);
+      return { ok: false, action: 'verify', error: 'not_for_you' };
+    }
+    if (messageId) {
+      // Restore the group's default permissions, not ALL of them.
+      let perms;
+      try {
+        const chat = await api?.getChat?.({ chat_id: chatId });
+        perms = chat?.permissions;
+      } catch {
+        perms = undefined;
+      }
+      const restore = perms || {
+        can_send_messages: true,
+        can_send_audios: true,
+        can_send_documents: true,
+        can_send_photos: true,
+        can_send_videos: true,
+        can_send_video_notes: true,
+        can_send_voice_notes: true,
+        can_send_polls: true,
+        can_send_other_messages: true,
+        can_add_web_page_previews: true,
+        can_invite_users: true,
+      };
+      try {
+        await api.restrictChatMember({ chat_id: chatId, user_id: verifyUid, permissions: restore });
+        await editMarkup({ inline_keyboard: [] });
+        await answer(tr('verify_done', lang));
+        return { ok: true, action: 'verified', chat_id: chatId, user_id: verifyUid };
+      } catch {
+        await answer(tr('verify_unmute_failed', lang), true);
+        return { ok: false, action: 'verify', error: 'unmute_failed' };
+      }
+    }
+    return { ok: true, action: 'verify', ignored: true };
+  }
+
+  // --- Join-request Approve/Dismiss: moderators only ---
+  const joinPrefix = ['joinreq:approve:', 'mgmt:jr:ok:', 'joinreq:dismiss:', 'mgmt:jr:no:']
+    .find((prefix) => data.startsWith(prefix));
+  if (joinPrefix) {
+    const approve = joinPrefix.endsWith('approve:') || joinPrefix === 'mgmt:jr:ok:';
+    const uid = Number(data.slice(joinPrefix.length));
+    if (!messageId) return { ok: true, ignored: true, action: 'joinreq' };
+    if (!Number.isFinite(uid)) return { ok: false, action: 'joinreq', error: 'bad_user' };
+    if (!(await canModerate())) {
+      await answer(tr('joinreq_admin_only', lang), true);
+      return { ok: false, action: 'joinreq', error: 'admin_only' };
+    }
+    try {
+      if (approve) {
+        await api.approveChatJoinRequest({ chat_id: chatId, user_id: uid });
+      } else {
+        await api.declineChatJoinRequest({ chat_id: chatId, user_id: uid });
+      }
+      const status = tr(approve ? 'joinreq_approved' : 'joinreq_dismissed', lang);
+      const who = `<a href="tg://user?id=${fromId ?? 0}">${escapeHtml(
+        [query.from?.first_name, query.from?.last_name].filter(Boolean).join(' ').trim() || 'User',
+      )}</a>`;
+      if (api?.editMessageText) {
+        await api.editMessageText({
+          chat_id: chatId,
+          message_id: messageId,
+          text: trf('joinreq_by', lang, [status, who]),
+          parse_mode: 'HTML',
+          reply_markup: { inline_keyboard: [] },
+        });
+      }
+      await answer(tr('done_word', lang));
+      return { ok: true, action: approve ? 'joinreq_approved' : 'joinreq_dismissed', user_id: uid };
+    } catch (err) {
+      await answer(trf('failed_error', lang, [String(err?.message ?? err)]), true);
+      return { ok: false, action: 'joinreq', error: 'request_failed' };
+    }
+  }
+
   // --- Navigation & Help ---
   if (data === 'help_menu') {
     await editMarkup(buildHelpGridKeyboard(0));

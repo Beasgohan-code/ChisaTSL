@@ -46,16 +46,16 @@ async function textSetting(ctx, key) {
 /** Greeting commands (welcome / goodbye family). */
 export async function handleGreeting(ctx) {
   const map = {
-    welcome: ['welcome_enabled', 'toggle'],
+    welcome: ['welcome_on', 'toggle'],
     setwelcome: ['welcome_text', 'text'],
     resetwelcome: ['welcome_text', 'reset'],
-    cleanwelcome: ['clean_welcome', 'toggle'],
-    goodbye: ['goodbye_enabled', 'toggle'],
+    cleanwelcome: ['cleanwelcome', 'toggle'],
+    goodbye: ['goodbye_on', 'toggle'],
     setgoodbye: ['goodbye_text', 'text'],
     resetgoodbye: ['goodbye_text', 'reset'],
-    cleangoodbye: ['clean_goodbye', 'toggle'],
+    cleangoodbye: ['cleangoodbye', 'toggle'],
     cleanservice: ['clean_service', 'toggle'],
-    welcomemute: ['welcome_mute', 'toggle'],
+    welcomemute: ['welcomemute', 'toggle'],
   };
   const [key, kind] = map[ctx.canonical];
   if (kind === 'toggle') return toggleSetting(ctx, key);
@@ -259,8 +259,8 @@ const TOGGLE_KEYS = Object.freeze({
   nsfwunfree: 'nsfw_free',
   biofree: 'bio_free',
   biounfree: 'bio_free',
-  raid: 'raid_enabled',
-  joinrequest: 'join_request_shield',
+  raid: 'raid',
+  joinrequest: 'joinrequest',
   lockdown: 'lockdown',
 });
 
