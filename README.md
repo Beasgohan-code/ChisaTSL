@@ -1,26 +1,53 @@
 # ChisaTSL — Telegram Serverless-First Architecture
 
-Complete architectural transformation of [Beasgohan-code/Multi-MusicBot](https://github.com/Beasgohan-code/Multi-MusicBot) (`arena/2a88ec45-multi-musicbot`, commit `b12a894`) onto **Telegram Serverless** (`https://core.telegram.org/bots/serverless`), paired with a versioned signed contract for the persistent Rust voice-chat runtime (`tgcalls` / `ferogram`).
+Complete architectural transformation of [Beasgohan-code/Multi-MusicBot](https://github.com/Beasgohan-code/Multi-MusicBot)
+(`arena/2a88ec45-multi-musicbot`, commit `b12a894`) onto **Telegram Serverless**
+(`https://core.telegram.org/bots/serverless`), paired with a versioned signed contract for
+the persistent Rust voice-chat runtime (`tgcalls` / `ferogram`).
+
+## Status at a glance
+
+| Metric | Value |
+| --- | --- |
+| Canonical commands / aliases | **251 / 321** (regenerated from the upstream sources) |
+| Commands with a wired handler | **251** (`UNHANDLED_COMMANDS === []`) |
+| SQLite tables | **35** |
+| Automated tests | **35** (`npm test`, no network, no secrets) |
+| Verified live on Telegram | **No** — deployment and voice-chat playback need your credentials |
 
 ## Architecture
 
 - **`tgcloud/`** — Telegram Serverless Control Plane (plain JS modules, zero credentials embedded)
-  - `schema.js` — Built-in SQLite schema consolidating all 43 legacy MongoDB collections
-  - `lib/` — `commands.js`, `ui.js`, `queue.js`, `jobs.js`, `runtime_client.js`, `i18n.js`
+  - `schema.js` — Built-in SQLite schema consolidating the 43 legacy MongoDB collections
+  - `lib/commands.js` — canonical command registry + alias parser
+  - `lib/dispatch.js` — canonical command → handler + permission scope table
+  - `lib/cmd_admin.js` — ban/kick/mute/warn/promote/purge/dwarn family
+  - `lib/cmd_settings.js` — greetings, rules, flood, locks, blacklists, approvals, tags, logs
+  - `lib/cmd_sudo.js` — sudo users, chat blacklist, vars, gban/gmute, maintenance, broadcast
+  - `lib/cmd_core.js` — id/info/admins/report/connect/privacy/botperms
+  - `lib/cmd_music.js` — play families, playback controls, playlists, radio, lyrics, dj
+  - `lib/cmd_media.js` — stickers & quotes
+  - `lib/enforcement.js` — live moderation loop (locks, blacklists, filters, AFK, Guardian)
+  - `lib/ui.js` — every upstream inline keyboard + Chisa cards
+  - `lib/queue.js`, `lib/jobs.js`, `lib/playback.js` — single authoritative playback state
+  - `lib/runtime_client.js`, `lib/runtime_dispatch_client.js` — HMAC-SHA256 `2026-12-v1` contract
   - `handlers/` — `message.js`, `callback_query.js`, `inline_query.js`, `chat_member.js`, `chat_join_request.js`
   - `endpoints/` — `health.js`, `player.js`, `runtime_event.js`
   - `tasks/` — `runtime_dispatch.js`, `guardian_sweep.js`
-- **`docs/`** — Phase 0 Audit & Architecture Deliverables
+- **`docs/`**
   - `SERVERLESS_ARCHITECTURE_AUDIT.md`
   - `FEATURE_PARITY_MATRIX.md`
-  - `COMMAND_INVENTORY.md`
+  - `COMMAND_INVENTORY.md` — every command, alias, scope and handler
   - `TELEGRAM_UI_INVENTORY.md`
   - `DATABASE_AUDIT.md`
   - `SECURITY_AUDIT.md`
   - `MIGRATION_ROADMAP.md`
-- **`tests/serverless.test.mjs`** — Automated Node.js test suite
+  - `DEPLOYMENT.md`
+  - `ENVIRONMENT.md` — what belongs in `tgcloud/` vs the runtime host
+- **`tests/`** — `serverless.test.mjs`, `playback_slice.test.mjs`, `music_management.test.mjs`,
+  `command_parity.test.mjs` (all 251 commands × 3 roles), `callback_ui.test.mjs` (every emitted callback)
 
-## Run Tests
+## Run tests
 
 ```bash
 npm test
@@ -28,11 +55,21 @@ npm test
 
 ## Deploy to Telegram Serverless
 
-1. Enable **Serverless** in `@BotFather` for your bot.
+1. Enable **Serverless** in `@BotFather` for your bot and copy the CLI access token.
 2. Authenticate and deploy:
 
 ```bash
 npx tgcloud login
 npx tgcloud status
+npx tgcloud diff
 npx tgcloud push
 ```
+
+3. Deploy the persistent voice runtime (see `docs/ENVIRONMENT.md`) and point
+   `CONTROL_PLANE_EVENT_URL` at your `runtime_event` endpoint.
+
+## What is intentionally not claimed
+
+`/health` reports `playback: "not_checked"` until a live runtime heartbeat arrives, and the
+parity matrix labels every voice-chat, FFmpeg and deployment item **Unverified**. Nothing in
+this repository asserts that real Telegram playback has been observed.

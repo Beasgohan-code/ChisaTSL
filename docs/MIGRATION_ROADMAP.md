@@ -28,7 +28,7 @@ _References to `src/...` and `strings/...` point at the upstream `Beasgohan-code
 - Live group behaviour wired: locks delete, blacklisted words/stickers delete, saved filters
   auto-reply, AFK notices fire, `/raid on` declines join requests, welcome/goodbye greetings
   render `{mention}`, `{chat}`, `{count}` with clean-welcome deletion.
-- Automated tests: **34 tests** (`npm test`) on real in-memory `node:sqlite`.
+- Automated tests: **35 tests** (`npm test`) on real in-memory `node:sqlite`.
 
 ## Phase 3 — Remaining External / Production Work
 | Item | Why it is not done here | Owner action |
