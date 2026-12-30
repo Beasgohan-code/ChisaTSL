@@ -1,33 +1,25 @@
 /**
  * Telegram Serverless update handler: `handlers/inline_query.js`
  *
- * Parity with `handle_inline_query` in `src/core/bot/mod.rs`: gbanned users get
- * an empty answer, an empty query returns nothing, and a resolvable query
- * produces an article that sends `/play <source_url>` into the chat.
+ * Parity with `handle_inline_query` in `src/core/bot/mod.rs` (`1824`): gbanned
+ * users get an empty answer, an empty query returns nothing, a resolvable query
+ * returns exactly one article (`id`, `title`, description `platform • duration`)
+ * whose input message is `/play <source_url>`, and an unresolvable query returns
+ * an empty result list.
  */
 
-const CACHE_TIME = 10;
-
-function answer(api, queryId, results, extra = {}) {
-  return api?.answerInlineQuery?.({
-    inline_query_id: queryId,
-    results,
-    cache_time: CACHE_TIME,
-    is_personal: true,
-    ...extra,
-  });
+function answer(api, queryId, results) {
+  return api?.answerInlineQuery?.({ inline_query_id: queryId, results });
 }
 
+/** `InlineQueryResultArticle` exactly as `handle_inline_query` builds it. */
 function articleFor(meta) {
   return {
     type: 'article',
-    id: String(meta.id || meta.source_url || meta.title),
-    title: meta.title || meta.query || 'Play',
-    description: [meta.platform, meta.duration_label].filter(Boolean).join(' • ') || 'Tap to play',
-    input_message_content: {
-      message_text: `/play ${meta.source_url || meta.query}`,
-      parse_mode: 'HTML',
-    },
+    id: String(meta.id),
+    title: String(meta.title),
+    description: `${meta.platform} • ${meta.duration_label}`,
+    input_message_content: { message_text: `/play ${meta.source_url}` },
   };
 }
 
@@ -74,7 +66,8 @@ export default async function handleInlineQuery(query, ctx = {}) {
     }
   }
 
-  const results = [articleFor(meta || { id: `query:${text}`, title: text, source_url: text, platform: 'Search' })];
+  // A failed resolve answers with no results — upstream never fabricates a hit.
+  const results = meta && meta.source_url ? [articleFor(meta)] : [];
   await answer(api, query.id, results);
   return { ok: true, query: text, results };
 }
