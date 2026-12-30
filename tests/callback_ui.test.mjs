@@ -142,13 +142,29 @@ test('bot stats and queued-list callbacks work end to end', async () => {
   assert.deepEqual(remaining.map((r) => r.title), ['First Song']);
 });
 
-test('localized captions never fall back to raw keys', () => {
-  const rendered = t('settings_caption', { chat: 'My Group' });
-  assert.match(rendered, /My Group Settings/);
-  assert.doesNotMatch(rendered, /settings_caption/);
-  assert.match(t('language_caption'), /Select Language/);
-  assert.match(t('start_caption'), /Chisa/);
-  assert.match(t('help_caption'), /Chisa Commands/);
+test('localized captions are the upstream templates, never raw keys', () => {
+  // setting_1 upstream: {0} = chat title, {1} = chat id.
+  const rendered = t('settings_caption', ['My Group', -100123]);
+  assert.match(rendered, /Group:<\/b> My Group/);
+  assert.match(rendered, /Group ID:<\/b> <code>-100123<\/code>/);
+  assert.doesNotMatch(rendered, /settings_caption|\{0\}|\{1\}/);
+
+  // lang_1 upstream.
+  assert.match(t('language_caption'), /Choose your language/);
+
+  // start_1 upstream with {0} = bot mention.
+  const start = t('start_caption', { 0: '@ChisaBot' });
+  assert.match(start, /@ChisaBot/);
+  assert.doesNotMatch(start, /\{0\}/);
+
+  // help_1 / help_2 are different in private vs group.
+  assert.notEqual(t('help_private_caption'), t('help_group_caption'));
+  assert.doesNotMatch(t('help_private_caption'), /help_private_caption/);
+
+  // Premium emoji can be stripped for non-premium bots.
+  const plain = t('start_caption', { 0: '@ChisaBot' }, { premium: false });
+  assert.doesNotMatch(plain, /<tg-emoji/);
+  assert.match(plain, /✨/);
 });
 
 test('chat_member, join request and inline query handlers respond', async () => {

@@ -188,10 +188,12 @@ export default async function handleMessage(message, ctx = {}) {
   switch (parsed.canonical) {
     case 'start': {
       const inGroup = isGroupChat(message);
+      const premium = ctx.premiumEmojis !== false;
       if (api?.sendMessage) {
+        // `start_1` upstream template, with {0} = bot mention.
         await api.sendMessage({
           chat_id: chatId,
-          text: t('start_caption'),
+          text: t('start_caption', { 0: `@${botUsername}` }, { premium }),
           parse_mode: 'HTML',
           reply_markup: inGroup ? buildGroupStartPanel({ botUsername }) : buildStartKeyboard({ botUsername }),
         });
@@ -201,10 +203,16 @@ export default async function handleMessage(message, ctx = {}) {
 
     case 'help': {
       const inGroup = isGroupChat(message);
+      const premium = ctx.premiumEmojis !== false;
       if (api?.sendMessage) {
+        // `help_1` in private (category grid), `help_2` in groups (deep link).
         await api.sendMessage({
           chat_id: chatId,
-          text: t('help_caption'),
+          text: t(
+            inGroup ? 'help_group_caption' : 'help_private_caption',
+            {},
+            { premium },
+          ),
           parse_mode: 'HTML',
           reply_markup: inGroup ? buildPrivateHelpPanel({ botUsername }) : buildHelpGridKeyboard(0),
         });
@@ -253,10 +261,13 @@ export default async function handleMessage(message, ctx = {}) {
     }
 
     case 'settings': {
+      const premium = ctx.premiumEmojis !== false;
+      const title = escapeHtml(message.chat?.title || 'Private Chat');
       if (api?.sendMessage) {
         await api.sendMessage({
           chat_id: chatId,
-          text: t('settings_caption', { chat: escapeHtml(message.chat?.title || 'this chat') }),
+          // `setting_1` upstream template: {0} = chat title, {1} = chat id.
+          text: t('settings_caption', [title, chatId], { premium }),
           parse_mode: 'HTML',
           reply_markup: buildSettingMarkup(),
         });
@@ -265,10 +276,11 @@ export default async function handleMessage(message, ctx = {}) {
     }
 
     case 'lang': {
+      const premium = ctx.premiumEmojis !== false;
       if (api?.sendMessage) {
         await api.sendMessage({
           chat_id: chatId,
-          text: t('language_caption'),
+          text: t('language_caption', {}, { premium }),
           parse_mode: 'HTML',
           reply_markup: buildLanguagesKeyboard(),
         });
