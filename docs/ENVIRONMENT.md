@@ -82,6 +82,12 @@ cached id and the very same caption is delivered as text with the same keyboard.
 `/set_var START_VIDEO_URL off` therefore downgrades `/start` and `/help` to their
 images without a redeploy.
 
+Var names are 1–64 ASCII alphanumerics/underscores and are stored upper-cased
+(`Database::set_var` upstream). Names containing `TOKEN`, `KEY`, `SECRET`,
+`PASSWORD`, `PASSWD`, `SESSION`, `URI`, `HASH`, `AUTH`, `PRIVATE`, `CREDENTIAL`,
+`MONGO`, `DSN` or `COOKIE` are refused with `sudo_secret_var` — those belong in the
+hosting panel, never in chat, and `/get_var` will not echo them either.
+
 ## 2. Persistent voice-runtime layer
 
 Copy `.env.example` → `.env` **on that host only**:
@@ -123,7 +129,7 @@ These are **not required** for the bot to run:
 ## 5. Verifying configuration
 
 ```bash
-npm test                        # 96 tests, no network, no secrets
+npm test                        # 99 tests, no network, no secrets
 node scripts/audit_replies.mjs   # 502 dispatches → answered/silent/errors
 npx tgcloud diff                # shows exactly what will deploy
 curl https://<deployment>/health # { ok: true, playback: "not_checked" }

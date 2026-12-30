@@ -338,6 +338,9 @@ runtime supplies `botId`), and only then persists `raid`. `/joinrequest` stays a
 - permission refusals answer with `sudo_only`, `admin_only`, `disabled_command`,
   `maintenance_mode`;
 - usage errors answer with `manage_usage` / per-command `manage_usage_*`;
+- the sudo var family answers `sudo_usage_var`, `sudo_secret_var`, `sudo_var_value`,
+  `sudo_var_not_set`, `sudo_var_set`, `sudo_var_deleted` and `sudo_var_was_not_set`
+  with the `CHECK_CIRCLE` prefix upstream uses;
 - families map onto their upstream keys (`manage_banned`, `manage_muted`,
   `manage_kicked`, `manage_warned`, `manage_locked`, `manage_toggle_set`,
   `manage_mode_set`, `manage_purged`, `manage_warns_header`, `queue_2`,

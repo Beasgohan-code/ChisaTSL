@@ -74,6 +74,11 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
   if (r.action === 'pass' || r.action === 'ignored') return null;
   if (r.action === 'unhandled') return null;
 
+  // `/get_var`, `/set_var`, `/del_var` have their own upstream usage template.
+  if (r.error === 'usage' && ['get_var', 'set_var', 'del_var'].includes(canonical)) {
+    return { text: trf('sudo_usage_var', lang, [r.cmd ?? canonical, r.value_suffix ?? '']) };
+  }
+
   // Usage errors prefer the per-command `manage_usage_*` template.
   if (r.error === 'usage') {
     const specific = `manage_usage_${canonical}`;
@@ -595,12 +600,21 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
       return { text: r.text ?? tr('general_2', lang), markup: r.markup };
     case 'privacy':
       return { text: String(r.text ?? r.privacy ?? '') || tr('general_2', lang) };
+    // `sudo/mod.rs` — upper-cased names, secret rejection, distinct states.
     case 'get_var':
-      return { text: r.key ? `<b>${escapeHtml(String(r.key))}</b> = <code>${escapeHtml(String(r.value ?? ''))}</code>` : tr('general_2', lang) };
     case 'set_var':
-      return { text: r.saved ? `<b>${escapeHtml(String(r.key))}</b> = <code>${escapeHtml(String(r.value ?? ''))}</code>` : tr('general_2', lang) };
-    case 'del_var':
-      return { text: trf('manage_toggle_set', lang, [String(r.key ?? ''), 'OFF']) };
+    case 'del_var': {
+      if (r.error === 'secret_var') return { text: tr('sudo_secret_var', lang) };
+      if (r.error === 'usage') {
+        return { text: trf('sudo_usage_var', lang, [r.cmd ?? canonical, r.value_suffix ?? '']) };
+      }
+      const name = escapeHtml(String(r.name ?? r.key ?? ''));
+      if (r.state === 'deleted') return { text: `${pe('CHECK_CIRCLE')} ${trf('sudo_var_deleted', lang, [name])}` };
+      if (r.state === 'was_not_set') return { text: trf('sudo_var_was_not_set', lang, [name]) };
+      if (r.state === 'set') return { text: `${pe('CHECK_CIRCLE')} ${trf('sudo_var_set', lang, [name])}` };
+      if (r.state === 'not_set') return { text: trf('sudo_var_not_set', lang, [name]) };
+      return { text: trf('sudo_var_value', lang, [name, escapeHtml(String(r.value ?? ''))]) };
+    }
     case 'save':
     case 'saved':
       return { text: tr('manage_note_saved', lang) };

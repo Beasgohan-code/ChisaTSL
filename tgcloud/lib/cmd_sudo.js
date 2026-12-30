@@ -56,25 +56,75 @@ export async function handleChatBlacklist(ctx) {
   return { ok: true, action: 'blacklistchat', chat_id: chatId, blacklisted: true };
 }
 
+/** `SECRET_NAME_PARTS` — secret-looking names never travel through chat. */
+export const SECRET_NAME_PARTS = Object.freeze([
+  'TOKEN', 'KEY', 'SECRET', 'PASSWORD', 'PASSWD', 'SESSION', 'URI',
+  'API_HASH', 'APIHASH', 'HASH', 'AUTH', 'PRIVATE', 'CREDENTIAL', 'MONGO',
+  'DSN', 'COOKIE',
+]);
+
+export function isSecretVarName(name) {
+  const upper = String(name ?? '').toUpperCase();
+  return SECRET_NAME_PARTS.some((part) => upper.includes(part));
+}
+
+/** `valid_var_name` — 1–64 ASCII alphanumerics/underscores. */
+export function validVarName(name) {
+  const value = String(name ?? '');
+  return value.length > 0 && value.length <= 64 && /^[A-Za-z0-9_]+$/.test(value);
+}
+
+/**
+ * `/get_var`, `/set_var`, `/del_var` — upstream normalizes names to upper case
+ * (`Database::set_var`) and refuses secret-looking names before touching the DB.
+ */
 export async function handleVars(ctx) {
-  const [key, ...rest] = ctx.args.trim().split(/\s+/).filter(Boolean);
-  if (!key) return usage(ctx.canonical, `${ctx.canonical} <key> [value]`);
-  if (ctx.canonical === 'set_var') {
+  const [name, ...rest] = ctx.args.trim().split(/\s+/).filter(Boolean);
+  const isSet = ctx.canonical === 'set_var';
+  if (!name || !validVarName(name)) {
+    return {
+      ok: false,
+      action: ctx.canonical,
+      error: 'usage',
+      cmd: ctx.canonical,
+      value_suffix: isSet ? ' &lt;value&gt;' : '',
+    };
+  }
+  if (isSecretVarName(name)) {
+    return { ok: false, action: ctx.canonical, error: 'secret_var', name: name.toUpperCase() };
+  }
+
+  const key = name.toUpperCase();
+  if (isSet) {
     const value = rest.join(' ');
-    if (!value) return usage('set_var', 'set_var <key> <value>');
+    if (!value) {
+      return { ok: false, action: 'set_var', error: 'usage', cmd: 'set_var', value_suffix: ' &lt;value&gt;' };
+    }
     await ctx.db?.run?.(
       `INSERT INTO sudo_vars (key, value, updated_at) VALUES (?, ?, ?)
        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
       [key, value, Date.now()],
     );
-    return { ok: true, action: 'set_var', key, saved: true };
+    return { ok: true, action: 'set_var', key, name: key, saved: true, state: 'set' };
   }
   if (ctx.canonical === 'del_var') {
+    const existing = ctx.db?.get
+      ? await ctx.db.get('SELECT value FROM sudo_vars WHERE key = ?', [key])
+      : null;
     await ctx.db?.run?.('DELETE FROM sudo_vars WHERE key = ?', [key]);
-    return { ok: true, action: 'del_var', key, deleted: true };
+    return {
+      ok: true,
+      action: 'del_var',
+      key,
+      name: key,
+      deleted: Boolean(existing),
+      state: existing ? 'deleted' : 'was_not_set',
+    };
   }
   const row = ctx.db?.get ? await ctx.db.get('SELECT value FROM sudo_vars WHERE key = ?', [key]) : null;
-  return { ok: true, action: 'get_var', key, value: row?.value ?? null };
+  return row
+    ? { ok: true, action: 'get_var', key, name: key, value: row.value, state: 'value' }
+    : { ok: true, action: 'get_var', key, name: key, value: null, state: 'not_set' };
 }
 
 export async function handleGlobalPolicies(ctx) {
