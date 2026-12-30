@@ -22,7 +22,7 @@ Extracted from `src/core/database/mod.rs`:
 
 In **Telegram Serverless (`tgcloud/schema.js`)**, we consolidate the 43 MongoDB collections into normalized, indexed SQLite tables:
 
-**Implemented: 39 tables in `tgcloud/schema.js`** (verified by `tests/command_parity.test.mjs`):
+**Implemented: 40 tables in `tgcloud/schema.js`** (verified by `tests/command_parity.test.mjs`):
 
 - Identity & chats: `users`, `chats`, `chat_settings`
 - Playback: `playback_sessions`, `queues`, `playlists`, `user_playlists`, `playlist_tracks`, `dj_roles`
@@ -33,6 +33,7 @@ In **Telegram Serverless (`tgcloud/schema.js`)**, we consolidate the 43 MongoDB 
 - Content: `filters`, `notes`, `filter_clear_requests`, `afk_state`
 - Owner / sudo: `sudo_users`, `sudo_vars`, `blacklisted_chats`, `blocked_users`, `authorized_chats`, `connected_chats`
 - Global: `global_policies`, `global_bans`, `global_mutes`, `confirmations`
+- Media: `media_cache`
 - Assistants: `assistant_assignments`
 
 Mapping of the 43 legacy collections to these tables (one MongoDB collection → one table or one `chat_settings` key):

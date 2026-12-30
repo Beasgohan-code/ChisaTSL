@@ -80,7 +80,7 @@ Ported control plane (`tgcloud/`), measured in this sandbox:
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Unit/integration suite | `npm test` | **89/89 pass** on real in-memory `node:sqlite` |
+| Unit/integration suite | `npm test` | **96/96 pass** on real in-memory `node:sqlite` |
 | Reply coverage | `node scripts/audit_replies.mjs` | **502/502 dispatches answered, 0 silent, 0 errors** |
 | Command surface | `tests/command_parity.test.mjs` | 321 aliases → 251 canonical, `UNHANDLED_COMMANDS === []` |
 | Callback surface | `tests/callback_ui.test.mjs` | every emitted `callback_data` is dispatched |
@@ -89,6 +89,7 @@ Ported control plane (`tgcloud/`), measured in this sandbox:
 | Edits & Guardian | `tests/edits_guardian.test.mjs` | gban/gmute edit deletion, Guardian edit timer + permits, `/antiedit` exemptions, `/raid` rights pre-flight, Guardian authorization |
 | Antiflood & locks | `tests/antiflood.test.mjs` | `antiflood_v2` bounds, all six actions, timer + consecutive windows, legacy `flood_limit` migration, 17 lock types, message-kind classification |
 | Media tools | `tests/media_tools.test.mjs` | reply scope, protected-content refusal, 8 MiB limits, validated pack links, `runtime.media_upload` job payloads |
+| Media cards | `tests/media_cards.test.mjs` | `sudo_vars` → env → default config precedence, `file_id` reuse through `media_cache`, `START_VIDEO_URL=off`, 400/404 text fallback, `/ping` measured probe and caption edit |
 | Help grid | `tests/serverless.test.mjs`, `tests/callback_ui.test.mjs` | 25 categories, 4 cols × 6 rows, 2 pages, exact nav callbacks |
 
 Upstream baseline (recorded earlier, this sandbox):

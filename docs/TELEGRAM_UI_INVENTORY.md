@@ -75,16 +75,29 @@ Last verified: 40 tests green (`npm test`), `node scripts/audit_replies.mjs` →
 - Labels: `short_help_label` → `help_cat_<short>` (`notes & filters→notes`,
   `group tools→tools`, `blacklists→blist`, `security→secure`, `muting→mute`),
   small-caps fallback. Icons: `help_emoji_key` (see `HELP_EMOJI_KEYS`).
-- Upstream sends these captions through `send_start_media` / `send_help_media`
-  (START_VIDEO_URL video or START/HELP image, falling back to text). This port has
-  no media worker yet, so `/start`, `/help` and `/ping` deliver the **text** form
-  with the same caption and keyboard; the media upgrade is listed in the gaps.
+- Captions go out through `lib/media.js` (`send_start_media` / `send_help_media`):
+  the configured `START_VIDEO_URL` MP4 when it is not `off`, else the independent
+  `START_IMG_URL` / `HELP_IMG_URL` image, else the same caption as text with the
+  same keyboard. The Bot API accepts an HTTP URL in `photo`/`video`, so the first
+  send hands over the URL and every later send reuses the returned `file_id`,
+  cached in `media_cache` (upstream keeps the same map in process memory). A
+  `400`/`404` rejection clears the cached id and falls back to text. `/stats`
+  uses `STATS_IMG_URL` the same way.
 - Nav: `ᴘʀᴇᴠ` (`help_prev_btn`, `help_prev(<page>,<close>)`), Close
   (`close`) **or** Back (`settingsback_helper`) depending on `close`, `ɴᴇxᴛ`
   (`help_next_btn`, `help_next(<page>,<close>)`).
 - Category bodies: `help_helper(<Key>,<page>,<close>)` /
   `help_module(<lower>,<page>,<close>)` re-render the message text with
   `format_music_helper` / `help_mgmt_*` bodies.
+
+### `/ping` probe
+
+`/ping` is a real measurement, not a placeholder: it sends the `ping_check_title`
+caption on `PING_IMG_URL`, times the acknowledged delivery, then edits **that**
+card into `ping_status_panel` (`editMessageCaption` for the photo, `editMessageText`
+for the text fallback) with the Support keyboard. If the edit fails the panel is
+sent as a separate text result, exactly like `tools/mod.rs`. `ctx.pingMs` is gone —
+the reported `latency_ms` is the measured round trip.
 
 ## 5. Now Playing panel
 

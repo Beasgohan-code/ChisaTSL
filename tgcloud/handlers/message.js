@@ -21,6 +21,8 @@ import { isGroupChat, displayName } from '../lib/cmd_helpers.js';
 import { enforceMessage } from '../lib/enforcement.js';
 import { renderReply } from '../lib/replies.js';
 import { renderEmoji } from '../lib/premium_emoji.js';
+import { sendStartMedia, sendHelpMedia, sendCaptionMedia } from '../lib/media.js';
+import { configWithDefault } from '../lib/config.js';
 
 const ADMIN_STATUSES = new Set(['creator', 'administrator']);
 
@@ -233,71 +235,76 @@ export default async function handleMessage(message, ctx = {}) {
       const supportUrl = ctx.supportGroup || 'https://t.me/ChisaSupport';
       const updatesUrl = ctx.supportChannel || 'https://t.me/ChisaUpdates';
       const uptime = ctx.uptimeLabel || formatUptime(ctx.uptimeSec);
+      // `send_start_media`: the configured MP4, else the start image, else text.
       if (inGroup) {
-        if (api?.sendMessage) {
-          await api.sendMessage({
-            chat_id: chatId,
-            text: tm('start_7', lang, [uptime], { premium }),
-            parse_mode: 'HTML',
-            reply_markup: buildGroupStartPanel({ botUsername, supportUrl, updatesUrl, lang }),
-          });
-        }
-        return { ok: true, action: 'start', panel: 'group', uptime };
+        const caption = tm('start_7', lang, [uptime], { premium });
+        const markup = buildGroupStartPanel({ botUsername, supportUrl, updatesUrl, lang });
+        const sent = await sendStartMedia(api, db, { chatId, caption, markup, replyTo: message.message_id });
+        return { ok: true, action: 'start', panel: 'group', uptime, media: sent };
       }
       if (parsed.args.trim().toLowerCase() === 'help') {
-        if (api?.sendMessage) {
-          await api.sendMessage({
-            chat_id: chatId,
-            text: tm('help_1', lang, [supportUrl], { premium }),
-            parse_mode: 'HTML',
-            reply_markup: buildHelpGridKeyboard(0, { lang }),
-          });
-        }
-        return { ok: true, action: 'help_menu', panel: 'private', via: 'start_deeplink' };
+        const caption = tm('help_1', lang, [supportUrl], { premium });
+        const markup = buildHelpGridKeyboard(0, { lang });
+        const sent = await sendHelpMedia(api, db, { chatId, caption, markup, replyTo: message.message_id });
+        return {
+          ok: true, action: 'help_menu', panel: 'private', via: 'start_deeplink', media: sent,
+        };
       }
-      if (api?.sendMessage) {
+      {
         const headline = escapeHtml(tr('welcome_headline', lang));
         const body = tm('start_1', lang, [`@${botUsername}`], { premium })
           .replace('<blockquote>', '<blockquote expandable>');
-        await api.sendMessage({
-          chat_id: chatId,
-          text: `<b>${headline}</b>\n\n${body}`,
-          parse_mode: 'HTML',
-          reply_markup: buildStartKeyboard({ botUsername, supportUrl, updatesUrl, lang }),
-        });
+        const caption = `<b>${headline}</b>\n\n${body}`;
+        const markup = buildStartKeyboard({ botUsername, supportUrl, updatesUrl, lang });
+        const sent = await sendStartMedia(api, db, { chatId, caption, markup, replyTo: message.message_id });
+        return { ok: true, action: 'start', panel: 'private', media: sent };
       }
-      return { ok: true, action: 'start', panel: 'private' };
     }
 
     case 'help': {
       const inGroup = isGroupChat(message);
       const premium = ctx.premiumEmojis !== false;
       const supportUrl = ctx.supportGroup || 'https://t.me/ChisaSupport';
-      if (api?.sendMessage) {
-        if (inGroup) {
-          // `help_menu_title` + `help_2`, then the private-panel deep link.
+      if (inGroup) {
+        // `help_menu_title` + `help_2`, then the private-panel deep link. The
+        // caption form is only used while it fits Telegram's 1024-char cap.
+        const caption = `${renderEmoji('HELP_SUPPORT')} <b>${escapeHtml(tr('help_menu_title', lang))}</b>\n\n${tm('help_2', lang, [], { premium })}`;
+        const markup = buildPrivateHelpPanel({ botUsername, lang });
+        const sent = caption.length <= 1024
+          ? await sendHelpMedia(api, db, { chatId, caption, markup, replyTo: message.message_id })
+          : { ok: Boolean(api?.sendMessage) };
+        if (!sent.ok && api?.sendMessage) {
           await api.sendMessage({
             chat_id: chatId,
-            text: `${renderEmoji('HELP_SUPPORT')} <b>${escapeHtml(tr('help_menu_title', lang))}</b>\n\n${tm('help_2', lang, [], { premium })}`,
+            text: caption,
             parse_mode: 'HTML',
-            reply_markup: buildPrivateHelpPanel({ botUsername, lang }),
-          });
-        } else {
-          await api.sendMessage({
-            chat_id: chatId,
-            text: tm('help_1', lang, [supportUrl], { premium }),
-            parse_mode: 'HTML',
-            reply_markup: buildHelpGridKeyboard(0, { lang }),
+            reply_markup: markup,
+            reply_to_message_id: message.message_id,
           });
         }
+        return { ok: true, action: 'help_menu', panel: 'group', media: sent };
       }
-      return { ok: true, action: 'help_menu', panel: inGroup ? 'group' : 'private' };
+      {
+        const caption = tm('help_1', lang, [supportUrl], { premium });
+        const markup = buildHelpGridKeyboard(0, { lang });
+        const sent = await sendHelpMedia(api, db, { chatId, caption, markup, replyTo: message.message_id });
+        return { ok: true, action: 'help_menu', panel: 'private', media: sent };
+      }
     }
 
     case 'ping': {
-      // `ping_check_title` probe, then the `ping_status_panel` result with the
-      // Support button — matches `tools/mod.rs` (`WIFI_PING` + measured latency).
-      const latencyMs = Number(ctx.pingMs ?? ctx.latencyMs ?? 0);
+      // `tools/mod.rs` probe: send the `ping_check_title` caption (photo first),
+      // measure delivery, then edit that same card into `ping_status_panel`.
+      const probe = `${renderEmoji('WIFI_PING')} <b>${escapeHtml(tr('ping_check_title', lang))}</b>`;
+      const started = Date.now();
+      const sent = await sendCaptionMedia(api, db, {
+        chatId,
+        kind: 'ping_img',
+        caption: probe,
+        replyTo: message.message_id,
+        video: false,
+      });
+      const latencyMs = Date.now() - started;
       const uptime = ctx.uptimeLabel || formatUptime(ctx.uptimeSec);
       const card = tm('ping_status_panel', lang, [
         renderEmoji('WIFI_PING'),
@@ -313,31 +320,40 @@ export default async function handleMessage(message, ctx = {}) {
         (Number(ctx.hostDiskPct ?? 0) || 0).toFixed(1),
         renderEmoji('TIMER'),
       ], { premium: ctx.premiumEmojis !== false });
-      if (api?.sendMessage) {
-        const sent = await api.sendMessage({
-          chat_id: chatId,
-          text: `${renderEmoji('WIFI_PING')} <b>${escapeHtml(tr('ping_check_title', lang))}</b>`,
-          parse_mode: 'HTML',
-        });
-        const messageId = sent?.message_id;
-        if (messageId && api.editMessageText) {
-          await api.editMessageText({
-            chat_id: chatId,
-            message_id: messageId,
-            text: card,
-            parse_mode: 'HTML',
-            reply_markup: buildSupportGroupMarkup({ supportUrl: ctx.supportGroup || undefined, lang }),
-          });
-        } else {
-          await api.sendMessage({
-            chat_id: chatId,
-            text: card,
-            parse_mode: 'HTML',
-            reply_markup: buildSupportGroupMarkup({ supportUrl: ctx.supportGroup || undefined, lang }),
-          });
+      const markup = buildSupportGroupMarkup({ supportUrl: ctx.supportGroup || undefined, lang });
+      const messageId = sent.message_id;
+      let edited = false;
+      if (messageId) {
+        // Photo captions use `editMessageCaption`; a text fallback uses `editMessageText`.
+        const method = sent.is_photo && api?.editMessageCaption ? 'editMessageCaption' : 'editMessageText';
+        const editor = api?.[method];
+        if (typeof editor === 'function') {
+          try {
+            await editor.call(api, {
+              chat_id: chatId,
+              message_id: messageId,
+              ...(method === 'editMessageCaption' ? { caption: card } : { text: card }),
+              parse_mode: 'HTML',
+              reply_markup: markup,
+            });
+            edited = true;
+          } catch {
+            edited = false;
+          }
         }
       }
-      return { ok: true, action: 'ping', text: card, latency_ms: latencyMs };
+      if (!edited && api?.sendMessage) {
+        // `Ping status edit failed; attempting a separate text result`.
+        await api.sendMessage({
+          chat_id: chatId,
+          text: card,
+          parse_mode: 'HTML',
+          reply_markup: markup,
+          reply_to_message_id: message.message_id,
+        });
+      }
+      return { ok: true, action: 'ping', text: card, latency_ms: latencyMs, probe: sent };
+
     }
 
     case 'stats':
@@ -352,15 +368,15 @@ export default async function handleMessage(message, ctx = {}) {
         tracks: Number(tracks?.c ?? 0),
         activeSessions: Number(sessions?.c ?? 0),
       });
-      if (api?.sendMessage) {
-        await api.sendMessage({
-          chat_id: chatId,
-          text: card,
-          parse_mode: 'HTML',
-          reply_markup: buildStatsButtons(Boolean(isSudo)),
-        });
-      }
-      return { ok: true, action: 'stats', text: card };
+      const sent = await sendCaptionMedia(api, db, {
+        chatId,
+        kind: 'stats_img',
+        caption: card,
+        markup: buildStatsButtons(Boolean(isSudo)),
+        replyTo: message.message_id,
+        video: false,
+      });
+      return { ok: true, action: 'stats', text: card, media: sent };
     }
 
     case 'settings': {

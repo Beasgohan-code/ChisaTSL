@@ -8,7 +8,7 @@ _References to `src/...` and `strings/...` point at the upstream `Beasgohan-code
 - Produced the 8 audit documents in `docs/`.
 
 ## Phase 1 — Telegram Serverless Control Plane & Vertical Slice ✅
-- Normalized SQLite schema (`tgcloud/schema.js`) — **39 tables**.
+- Normalized SQLite schema (`tgcloud/schema.js`) — **40 tables**.
 - Single authoritative playback & queue engine (`tgcloud/lib/playback.js`) with monotonic fencing tokens.
 - Signed HMAC-SHA256 contract (`2026-12-v1`, `±60s` replay protection) in `tgcloud/lib/runtime_client.js` & `runtime_dispatch_client.js`.
 - Atomic job claiming, least-loaded worker selection, bounded backoff retries, and `dead_letter` (`tgcloud/tasks/runtime_dispatch.js`).
@@ -43,7 +43,7 @@ _References to `src/...` and `strings/...` point at the upstream `Beasgohan-code
   auto-delete schedules jobs, saved filters auto-reply, AFK notices fire, `/raid on` declines
   join requests, welcome/goodbye greetings render `{mention}`, `{chat}`, `{count}` with
   clean-welcome deletion.
-- Automated tests: **89 tests** (`npm test`) on real in-memory `node:sqlite`.
+- Automated tests: **96 tests** (`npm test`) on real in-memory `node:sqlite`.
 
 ## Phase 3 — Remaining External / Production Work
 | Item | Why it is not done here | Owner action |

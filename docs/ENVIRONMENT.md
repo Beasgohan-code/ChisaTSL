@@ -56,6 +56,32 @@ Per-chat configuration is **data, not env**: it lives in SQLite
 Secrets you still must never add here: `BOT_TOKEN`, `API_HASH`, `STRING_SESSION`,
 `MONGO_DB_URI`. The control plane never needs them.
 
+### Operator config inside the isolate
+
+Upstream reads card artwork and support links from the process environment
+(`src/config/mod.rs`). An isolate does not choose its environment, so the same
+keys resolve from `tgcloud/lib/config.js` in this order:
+
+1. `sudo_vars` — set at runtime with `/set_var KEY value` (survives redeploys),
+2. `process.env`, when the platform exposes it,
+3. the upstream default.
+
+| Key | Default | Used by |
+| --- | --- | --- |
+| `START_VIDEO_URL` | `https://files.catbox.moe/m4i9nv.mp4` | `/start`, `/help` captioned video (`off` disables it) |
+| `START_IMG_URL` | `https://iili.io/UVmYMGJV.jpg` | `/start` image when the video is `off` |
+| `HELP_IMG_URL` | `https://iili.io/UVmYMGJV.jpg` | `/help` image when the video is `off` |
+| `PING_IMG_URL` | `https://iili.io/Npq7fYdz.jpg` | the `/ping` latency probe |
+| `STATS_IMG_URL` | `https://iili.io/UVmYMGJV.jpg` | the `/stats` card |
+| `SUPPORT_GROUP` / `SUPPORT_CHANNEL` | `https://t.me/ChisaSupport` / `…/ChisaUpdates` | Support button, `help_*` `{0}` |
+
+The Bot API accepts an HTTP URL in `photo`/`video`, so no media worker is needed
+for these cards: the first send hands over the URL and the returned `file_id` is
+cached in `media_cache` for every later send. A `400`/`404` rejection drops the
+cached id and the very same caption is delivered as text with the same keyboard.
+`/set_var START_VIDEO_URL off` therefore downgrades `/start` and `/help` to their
+images without a redeploy.
+
 ## 2. Persistent voice-runtime layer
 
 Copy `.env.example` → `.env` **on that host only**:
@@ -97,7 +123,7 @@ These are **not required** for the bot to run:
 ## 5. Verifying configuration
 
 ```bash
-npm test                        # 89 tests, no network, no secrets
+npm test                        # 96 tests, no network, no secrets
 node scripts/audit_replies.mjs   # 502 dispatches → answered/silent/errors
 npx tgcloud diff                # shows exactly what will deploy
 curl https://<deployment>/health # { ok: true, playback: "not_checked" }

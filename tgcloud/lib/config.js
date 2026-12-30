@@ -1,0 +1,75 @@
+/**
+ * Operator configuration for the Serverless control plane.
+ *
+ * Upstream reads these from the process environment (`src/config/mod.rs`), which
+ * a V8 isolate does not get to choose. Here the same keys resolve from, in order:
+ *
+ * 1. `sudo_vars` — set at runtime with `/set_var KEY value` (survives redeploys),
+ * 2. `process.env` — the deploy-time value, when the platform exposes it,
+ * 3. the upstream default.
+ *
+ * Values are data, never secrets: bot tokens, API hashes and database URLs stay
+ * out of the control plane.
+ */
+
+/** Upstream defaults from `src/config/mod.rs:390`. */
+export const CONFIG_DEFAULTS = Object.freeze({
+  START_IMG_URL: 'https://iili.io/UVmYMGJV.jpg',
+  START_VIDEO_URL: 'https://files.catbox.moe/m4i9nv.mp4',
+  HELP_IMG_URL: 'https://iili.io/UVmYMGJV.jpg',
+  PING_IMG_URL: 'https://iili.io/Npq7fYdz.jpg',
+  STATS_IMG_URL: 'https://iili.io/UVmYMGJV.jpg',
+  PLAYLIST_IMG_URL: 'https://iili.io/UVmYMGJV.jpg',
+  GLOBAL_IMG_URL: 'https://iili.io/UVmYMGJV.jpg',
+  SUPPORT_GROUP: 'https://t.me/ChisaSupport',
+  SUPPORT_CHANNEL: 'https://t.me/ChisaUpdates',
+  PREMIUM_EMOJIS: 'true',
+});
+
+function envValue(key) {
+  if (typeof process === 'undefined') return undefined;
+  const raw = process.env?.[key];
+  return raw === undefined || raw === null || raw === '' ? undefined : String(raw);
+}
+
+/** Raw configured value for `key`, or `null` when nothing is configured. */
+export async function configValue(db, key) {
+  if (db?.get) {
+    // Key case is forgiving: `/set_var start_img_url …` must work too.
+    const row = await db.get(
+      'SELECT value FROM sudo_vars WHERE key = ? COLLATE NOCASE ORDER BY updated_at DESC LIMIT 1',
+      [key],
+    );
+    if (row?.value !== undefined && row?.value !== null && String(row.value) !== '') {
+      return String(row.value);
+    }
+  }
+  const fromEnv = envValue(key);
+  if (fromEnv !== undefined) return fromEnv;
+  return null;
+}
+
+/** Configured value with the upstream default applied. */
+export async function configWithDefault(db, key) {
+  return (await configValue(db, key)) ?? CONFIG_DEFAULTS[key] ?? null;
+}
+
+/** `off`/`no`/`false` disables the optional media, exactly like upstream. */
+export function isOff(value) {
+  return ['off', 'no', 'false', '0', 'disable'].includes(String(value ?? '').trim().toLowerCase());
+}
+
+/** Media source for a card, honouring `START_VIDEO_URL=off`. */
+export async function mediaSource(db, kind) {
+  const video = kind === 'start_video' || kind === 'help_video';
+  if (video) return configWithDefault(db, 'START_VIDEO_URL');
+  const key = {
+    start_img: 'START_IMG_URL',
+    help_img: 'HELP_IMG_URL',
+    ping_img: 'PING_IMG_URL',
+    stats_img: 'STATS_IMG_URL',
+    playlist_img: 'PLAYLIST_IMG_URL',
+    global_img: 'GLOBAL_IMG_URL',
+  }[kind];
+  return key ? configWithDefault(db, key) : null;
+}

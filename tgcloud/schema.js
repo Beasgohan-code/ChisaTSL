@@ -313,6 +313,12 @@ export const TABLES_SQL = [
     touched_at INTEGER NOT NULL
   );`,
 
+  `CREATE TABLE IF NOT EXISTS media_cache (
+    cache_key TEXT PRIMARY KEY,
+    file_id TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+  );`,
+
   `CREATE TABLE IF NOT EXISTS flood_windows (
     chat_id INTEGER NOT NULL,
     user_id INTEGER NOT NULL,

@@ -6,7 +6,7 @@ Every feature from `Beasgohan-code/Multi-MusicBot` (`b12a894`, branch `arena/2a8
 
 Status Legend: **Working** | **Partially working** | **Broken** | **Missing** | **Unverified**
 
-Evidence for every row below comes from `node --test tests/*.test.mjs` (89 tests) on real `node:sqlite`, plus `node scripts/audit_replies.mjs` (502 dispatches, 0 silent). Anything that needs a live bot token, a live voice chat or FFmpeg is labelled **Unverified** — it has never been run against Telegram from this sandbox.
+Evidence for every row below comes from `node --test tests/*.test.mjs` (96 tests) on real `node:sqlite`, plus `node scripts/audit_replies.mjs` (502 dispatches, 0 silent). Anything that needs a live bot token, a live voice chat or FFmpeg is labelled **Unverified** — it has never been run against Telegram from this sandbox.
 
 ## 1. Command surface
 
@@ -26,7 +26,7 @@ Per-command tables (scope + aliases + handler) live in `docs/COMMAND_INVENTORY.m
 
 | Domain | Feature | Legacy Source | Status | Serverless Target |
 | --- | --- | --- | --- | --- |
-| Core Bot | `/start` 4-row Dev-free keyboard | `src/core/bot/mod.rs` | **Working** | `handlers/message.js` + `lib/ui.js` |
+| Core Bot | `/start`, `/help`, `/ping`, `/stats` captioned cards (video → image → text) | `src/plugins/tools/mod.rs`, `src/utils/rich_msg.rs` | **Working** (`lib/media.js` sends by URL then by cached `file_id`; `/ping` measures the real delivery round trip) | `handlers/message.js` + `lib/media.js` + `lib/config.js` + `media_cache` |
 | Core Bot | `/help` 25-category (9 music + 16 modules) 4-column grid, 6 rows/page | `src/plugins/tools/mod.rs` | **Working** | `lib/help.js` + `handlers/callback_query.js` |
 | Core Bot | `/ping`, `/stats`, `/gstats` cards | `src/plugins/tools/mod.rs` | **Working** | `lib/ui.js` (`buildPingCard`, `buildStatsCard`) |
 | Core Bot | `/lang` 50 languages, 2-column grid, per-chat persistence | `src/utils/i18n.rs`, `strings/` | **Working** — all 50 `strings/langs/*.yml` packs ported (1095 keys each), placeholder-checked fallback | `lib/i18n.js` + `data/strings/*` |
@@ -71,7 +71,7 @@ Per-command tables (scope + aliases + handler) live in `docs/COMMAND_INVENTORY.m
 | Concern | Legacy Rust bot | ChisaTSL |
 | --- | --- | --- |
 | Process lifetime | Always-on Tokio process | Ephemeral V8 isolates per update |
-| Storage | MongoDB (`queen`, 43 collections) | Built-in SQLite (`tgcloud/schema.js`, 39 tables) |
+| Storage | MongoDB (`queen`, 43 collections) | Built-in SQLite (`tgcloud/schema.js`, 40 tables) |
 | Voice chat | In-process `tgcalls` userbot | Signed jobs to a persistent runtime (`2026-v1` HMAC contract) |
 | Timers | `tokio::spawn` intervals | `tasks/guardian_sweep.js` + `tasks/runtime_dispatch.js` |
 | Restart/update | `std::process::exit` | Handed to the runtime — impossible inside an isolate |
@@ -85,11 +85,13 @@ unfilled `{n}` placeholder.
 
 ## 5. Remaining gaps (honest list)
 
-1. **Media worker** — Quotly/sticker PNG rendering, `setgpic`, media greetings, and the
-   `/start`/`/help`/`/ping` video+thumbnail delivery (`send_start_media`,
-   `send_help_media`, `send_photo_cached`) need FFmpeg + fonts + a file cache on the
-   persistent runtime. Until then those commands send the exact caption and keyboard
-   as text.
+1. **Media worker execution** — Quotly/sticker PNG rendering and `setgpic` bytes need
+   FFmpeg + fonts on the persistent runtime; they are queued as
+   `runtime.media_upload` jobs (`sticker_png`, `animation_extract`,
+   `set_chat_photo`, `delete_chat_photo`). The `/start`, `/help`, `/ping` and
+   `/stats` cards themselves ship as captioned photo/video messages without a
+   worker, because the Bot API accepts the configured HTTP URL — see
+   `lib/media.js` and `media_cache`.
 2. **Live verification** — `npx tgcloud push` deployment, live Bot API webhooks and
    real voice-chat playback have never been executed from this sandbox.
 3. **Runtime binding** — the Rust `tgcalls`/`ferogram` service must implement
