@@ -20,11 +20,45 @@ Extracted from `src/core/database/mod.rs`:
 
 In **Telegram Serverless (`tgcloud/schema.js`)**, we consolidate the 43 MongoDB collections into normalized, indexed SQLite tables:
 
-- `users`, `chats`, `chat_settings`, `chat_locks`, `chat_warns`, `chat_approved`, `auth_users`
-- `playlists`, `queues`, `playback_sessions`, `runtime_registry`
-- `jobs`, `processed_updates` (idempotency & deduplication)
-- `guardian_settings`, `guardian_permits`, `guardian_jobs`
-- `filters`, `notes`, `afk_state`, `antiflood_settings`, `tag_sessions`
-- `global_policies`, `global_ledger`, `confirmations`, `stats_events`
+**Implemented: 35 tables in `tgcloud/schema.js`** (verified by `tests/command_parity.test.mjs`):
+
+- Identity & chats: `users`, `chats`, `chat_settings`
+- Playback: `playback_sessions`, `queues`, `playlists`, `user_playlists`, `playlist_tracks`, `dj_roles`
+- Dispatch: `jobs`, `runtime_registry`, `processed_updates`
+- Guardian: `guardian_settings`, `guardian_permits`, `guardian_jobs`
+- Moderation: `chat_locks`, `chat_warns`, `chat_blacklist_words`, `chat_blacklist_stickers`, `approved_users`, `disabled_commands`
+- Content: `filters`, `notes`, `afk_state`
+- Owner / sudo: `sudo_users`, `sudo_vars`, `blacklisted_chats`, `blocked_users`, `authorized_chats`, `connected_chats`
+- Global: `global_policies`, `global_bans`, `global_mutes`, `confirmations`
+- Assistants: `assistant_assignments`
+
+Mapping of the 43 legacy collections to these tables (one MongoDB collection → one table or one `chat_settings` key):
+
+| Legacy collection | ChisaTSL target |
+| --- | --- |
+| `playlist` | `playlists` + `playlist_tracks` |
+| `tgusersdb` | `users` |
+| `chats` | `chats` |
+| `blacklistChat` | `blacklisted_chats` |
+| `privatechats` | `authorized_chats` |
+| `authuser` / `adminauth` | `chat_settings` key `auth_user:<id>` |
+| `gban` / `blockedusers` | `global_bans`, `blocked_users` |
+| `sudoers` | `sudo_users` |
+| `mgmt_warns` | `chat_warns` |
+| `mgmt_locks` | `chat_locks` |
+| `mgmt_approve` | `approved_users` |
+| `mgmt_welcome` / `mgmt_rules` / `cleanmode` / `instantplay` / `playmode` / `playtypedb` / `cplaymode` / `language` / `autoend` / `onoffper` / `vc_lyrics` / `vc_lyrics_lang` | `chat_settings` keys |
+| `mgmt_filters` / `filters` | `filters` |
+| `mgmt_notes` / `notes` | `notes` |
+| `mgmt_blacklists` | `chat_blacklist_words` |
+| `mgmt_blstickers` | `chat_blacklist_stickers` |
+| `mgmt_antiflood` | `chat_settings` keys `flood_*` |
+| `mgmt_afk` | `afk_state` |
+| `mgmt_connections` | `connected_chats` |
+| `assistants` | `assistant_assignments` + `runtime_registry` |
+| `queries` / `chatstats` / `userstats` / `playstats` | `jobs` + `playback_sessions` aggregates |
+| `autoplay` | `playback_sessions.autoplay` |
+| `commands` | `disabled_commands` |
+| `Aoivideocalls` | `runtime_registry` |
 
 MongoDB (`queen`) remains supported during migration via a one-way backfill script and can continue to serve the legacy Rust binary while traffic is validated.
