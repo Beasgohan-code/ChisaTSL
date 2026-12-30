@@ -14,7 +14,7 @@ import {
   captureFilterCopy, requestFilterClear,
 } from './content.js';
 import { t } from './i18n.js';
-import { activityEventCard } from './logger.js';
+import { activityEventCard, shouldEmit } from './logger.js';
 
 async function getSetting(ctx, key, fallback = null) {
   if (!ctx.db?.get) return fallback;
@@ -519,20 +519,22 @@ export async function handleLogFamily(ctx) {
     return { ok: true, action: 'unsetlog', cleared: true };
   }
   if (ctx.canonical === 'logger') {
-    // Sudo toggle: `logger on|off` → `sudo_toggle_set` + a test delivery on enable.
+    // `/logger on|off` is a GLOBAL toggle stored at chat 0 (`setting_bool(0,
+    // "logger")`), and the only argument-less answer upstream gives is the
+    // usage line — there is no status readout.
     const arg = ctx.args.trim().toLowerCase();
-    const truthy = ['on', 'enable', 'enabled', 'true', 'yes'];
-    const falsy = ['off', 'disable', 'disabled', 'false', 'no'];
-    const current = (await getSetting(ctx, 'logger', '0')) === '1';
-    if (!arg) return { ok: true, action: 'logger', enabled: current };
+    const truthy = ['on', 'enable', 'enabled', 'true', 'yes', '1'];
+    const falsy = ['off', 'disable', 'disabled', 'false', 'no', '0'];
     if (!truthy.includes(arg) && !falsy.includes(arg)) {
       return { ok: false, action: 'logger', error: 'usage' };
     }
     const next = truthy.includes(arg);
-    await setSetting(ctx, 'logger', next ? '1' : '0');
+    await setChatSetting(ctx.db, 0, 'logger', next ? '1' : '0');
     if (next && ctx.api?.sendMessage) {
-      const destination = Number(await getSetting(ctx, 'logger_id', '0')) || 0;
-      if (destination) {
+      // `activity_logger::emit(Enabled)` → LOGGER_ID, unless this chat *is* the
+      // log channel (`should_emit`).
+      const destination = Number(ctx.logChatId ?? ctx.loggerId ?? 0) || 0;
+      if (shouldEmit(destination, true, ctx.chatId)) {
         try {
           await ctx.api.sendMessage({
             chat_id: destination,
@@ -544,7 +546,7 @@ export async function handleLogFamily(ctx) {
         }
       }
     }
-    return { ok: true, action: 'logger', enabled: next };
+    return { ok: true, action: 'logger', enabled: next, destination: Number(ctx.logChatId ?? 0) || 0 };
   }
   const channel = await getSetting(ctx, 'log_channel');
   return { ok: true, action: ctx.canonical, log_channel: channel };

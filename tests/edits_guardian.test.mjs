@@ -393,3 +393,45 @@ test('/unfilterall asks the requester to confirm and deletes only the snapshot',
   );
   assert.equal(reuse.error, 'expired_or_foreign');
 });
+
+test('/logger toggles the global setting and test-delivers to LOGGER_ID only', async () => {
+  const db = await makeDb();
+  const sink = [];
+  const api = makeApi(sink);
+
+  // `/logger` with no argument answers the usage line (no status readout).
+  const usage = await handleMessage({ chat: GROUP, from: { id: OWNER }, text: '/logger' }, { api, db });
+  assert.equal(usage.ok, false);
+  assert.equal(usage.error, 'usage');
+  assert.match(sink.pop().params.text, /Usage: <code>\/logger<\/code>/);
+
+  // With LOGGER_ID configured, enabling performs one Activity Center delivery.
+  const enabled = await handleMessage(
+    { chat: GROUP, from: { id: OWNER }, text: '/logger on' },
+    { api, db, logChatId: -100999 },
+  );
+  assert.equal(enabled.ok, true);
+  assert.equal(enabled.enabled, true);
+  const delivery = sink.filter((c) => c.params.chat_id === -100999);
+  assert.equal(delivery.length, 1);
+  assert.match(delivery[0].params.text, /Activity Center/);
+  // The toggle itself is global (chat 0), not per-chat.
+  const global = await db.get('SELECT value FROM chat_settings WHERE chat_id = 0 AND key = ?', ['logger']);
+  assert.equal(global.value, '1');
+  assert.ok((await db.get('SELECT value FROM chat_settings WHERE chat_id = ? AND key = ?', [CHAT_ID, 'logger'])) == null);
+
+  // `/autoend`-style siblings still work; disabling sends no card.
+  const before = sink.length;
+  const off = await handleMessage({ chat: GROUP, from: { id: OWNER }, text: '/logger off' }, { api, db, logChatId: -100999 });
+  assert.equal(off.enabled, false);
+  assert.equal(sink.slice(before).filter((c) => c.params.chat_id === -100999).length, 0);
+  assert.equal((await db.get('SELECT value FROM chat_settings WHERE chat_id = 0 AND key = ?', ['logger'])).value, '0');
+
+  // When the command chat *is* the log channel, no card is emitted.
+  const selfChat = await handleMessage(
+    { chat: { id: -100999, type: 'supergroup', title: 'Logs' }, from: { id: OWNER }, text: '/logger on' },
+    { api, db, logChatId: -100999 },
+  );
+  assert.equal(selfChat.enabled, true);
+  assert.equal(sink.filter((c) => c.params.chat_id === -100999 && /Activity Center/.test(String(c.params.text))).length, 1);
+});

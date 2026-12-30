@@ -194,9 +194,14 @@ probe message, never callback latency.
   `log_channel`, and posts `manage_modlog_set_announce` into that chat.
 - `/unsetlog` → `manage_log_channel_unset`; `/logchannel` → `manage_log_channel`
   or `manage_no_log_channel`.
-- `/logger on|off` is the **sudo activity-centre toggle** (`sudo_toggle_set` +
-  `sudo_logger_note`), and enabling sends the `Activity Center` test card to the
-  configured `logger_id`.
+- `/logger on|off` renders `sudo_toggle_set` + `sudo_logger_note`.
+- `/logger on|off` is a **global** toggle stored at `chat_settings[chat_id = 0]`,
+  exactly like `setting_bool(0, "logger")`. With no argument it answers only
+  `sudo_usage_toggle` (there is no status readout upstream). Enabling emits the
+  `Activity Center` card to the configured **LOGGER_ID** (`ctx.logChatId`) and
+  skips it when the command chat *is* that channel (`activity_logger::should_emit`).
+- `/setlog <chat_id>` verifies reachability (`getChat`), persists `log_channel`,
+  and announces `manage_modlog_set_announce` in the new channel.
 
 ## 11. Member events: greetings, welcome-mute, join requests
 
