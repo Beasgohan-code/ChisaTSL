@@ -399,11 +399,18 @@ test('/logger toggles the global setting and test-delivers to LOGGER_ID only', a
   const sink = [];
   const api = makeApi(sink);
 
-  // `/logger` with no argument answers the usage line (no status readout).
-  const usage = await handleMessage({ chat: GROUP, from: { id: OWNER }, text: '/logger' }, { api, db });
-  assert.equal(usage.ok, false);
-  assert.equal(usage.error, 'usage');
-  assert.match(sink.pop().params.text, /Usage: <code>\/logger<\/code>/);
+  // No argument is the status readout (`toggle_arg("")` → `sudo_toggle_status`).
+  const status = await handleMessage({ chat: GROUP, from: { id: OWNER }, text: '/logger' }, { api, db });
+  assert.equal(status.state, 'status');
+  assert.equal(status.enabled, false);
+  const statusText = sink.pop().params.text;
+  assert.match(statusText, /<b>LOGGER<\/b>: <b>OFF<\/b>/);
+  assert.match(statusText, /Usage: <code>\/logger on\|off<\/code>/);
+
+  // A bad argument is the usage line.
+  const badArg = await handleMessage({ chat: GROUP, from: { id: OWNER }, text: '/logger maybe' }, { api, db });
+  assert.equal(badArg.error, 'usage');
+  assert.match(sink.at(-1).params.text, /\/logger on\|off/);
 
   // With LOGGER_ID configured, enabling performs one Activity Center delivery.
   const enabled = await handleMessage(

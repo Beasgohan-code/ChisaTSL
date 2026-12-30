@@ -338,6 +338,17 @@ runtime supplies `botId`), and only then persists `raid`. `/joinrequest` stays a
 - permission refusals answer with `sudo_only`, `admin_only`, `disabled_command`,
   `maintenance_mode`;
 - usage errors answer with `manage_usage` / per-command `manage_usage_*`;
+- the sudo toggle family (`/logger`, `/autoend`) reads `sudo_toggle_status` +
+  `sudo_usage_toggle`, sets `sudo_toggle_set` with `sudo_logger_note` /
+  `sudo_autoend_note`, and answers bare on/off commands (`/welcome`, `/antiflood`,
+  …) with `manage_usage_toggle` (`/{cmd} <on|off>`);
+- `/videomode` and `/set_video_limit` are owner-or-sudo only (gated before the
+  handler like upstream `play::handle_video_limit_command`) and answer
+  `videomode_usage`, `videomode_status` (`Video mode is <b>ENABLED|DISABLED</b>`),
+  `videomode_enabled` / `videomode_disabled`, `video_limit_usage`,
+  `video_limit_status` (`video_limit_off` / `video_limit_minutes`),
+  `video_limit_set` and `video_limit_disabled`; both settings live at `chat_id 0`
+  so they apply to every group, exactly like upstream;
 - the sudo var family answers `sudo_usage_var`, `sudo_secret_var`, `sudo_var_value`,
   `sudo_var_not_set`, `sudo_var_set`, `sudo_var_deleted` and `sudo_var_was_not_set`
   with the `CHECK_CIRCLE` prefix upstream uses;

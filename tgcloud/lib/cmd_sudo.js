@@ -237,7 +237,6 @@ export async function handleRuntimeAdmin(ctx) {
     get_log: 'runtime.logs',
     usage: 'runtime.usage',
     speedtest: 'runtime.speedtest',
-    autoend: 'runtime.autoend',
     activevc: 'runtime.active_voice',
     activevideo: 'runtime.active_video',
     ac: 'runtime.active_calls',
@@ -247,6 +246,37 @@ export async function handleRuntimeAdmin(ctx) {
     assistanthelp: 'runtime.assistant_help',
   };
   return { ok: true, action: ctx.canonical, delegated: map[ctx.canonical], layer: 'runtime' };
+}
+
+/**
+ * `/autoend on|off` — a global toggle (`setting_bool(0, "autoend")`) that also
+ * tells the voice runtime to change behaviour immediately (`voice.set_autoend`).
+ */
+export async function handleAutoend(ctx) {
+  const arg = String(ctx.args ?? '').trim().toLowerCase();
+  const current = ctx.db?.get
+    ? await ctx.db.get("SELECT value FROM chat_settings WHERE chat_id = 0 AND key = 'autoend'")
+    : null;
+  const enabled = ['1', 'true', 'on'].includes(String(current?.value ?? ''));
+
+  if (arg === '') return { ok: true, action: 'autoend', state: 'status', enabled };
+  const truthy = ['on', 'enable', 'enabled', 'true', 'yes', '1'];
+  const falsy = ['off', 'disable', 'disabled', 'false', 'no', '0'];
+  if (!truthy.includes(arg) && !falsy.includes(arg)) {
+    return { ok: false, action: 'autoend', error: 'usage' };
+  }
+  const next = truthy.includes(arg);
+  await ctx.db?.run?.(
+    `INSERT INTO chat_settings (chat_id, key, value, updated_at) VALUES (0, 'autoend', ?, ?)
+     ON CONFLICT(chat_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+    [next ? '1' : '0', Date.now()],
+  );
+  const job = typeof ctx.enqueueJob === 'function'
+    ? await ctx.enqueueJob('runtime.autoend', { enabled: next })
+    : null;
+  return {
+    ok: true, action: 'autoend', state: 'set', enabled: next, job_id: job?.job_id ?? null,
+  };
 }
 
 export const SUDO_COMMANDS = Object.freeze({
@@ -283,7 +313,7 @@ export const SUDO_COMMANDS = Object.freeze({
   get_log: handleRuntimeAdmin,
   usage: handleRuntimeAdmin,
   speedtest: handleRuntimeAdmin,
-  autoend: handleRuntimeAdmin,
+  autoend: handleAutoend,
   activevc: handleRuntimeAdmin,
   activevideo: handleRuntimeAdmin,
   ac: handleRuntimeAdmin,

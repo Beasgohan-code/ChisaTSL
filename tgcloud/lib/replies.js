@@ -11,6 +11,21 @@ import { escapeHtml, pe } from './premium_emoji.js';
 
 const ON_OFF = (value, lang) => (value ? tr('manage_on', lang) : tr('manage_off', lang));
 
+/**
+ * `manage::handle_toggle` wraps `manage_usage_toggle` in `manage_usage` and escapes
+ * it, so Telegram never sees `<on|off>` as a tag.
+ */
+const toggleUsage = (cmd, lang) =>
+  trf('manage_usage', lang, [escapeHtml(trf('manage_usage_toggle', lang, [cmd]))]);
+
+/** Commands whose only argument is `on|off`, so usage is `manage_usage_toggle`. */
+const TOGGLE_USAGE_COMMANDS = new Set([
+  'welcome', 'goodbye', 'welcomemute', 'cleanwelcome', 'cleangoodbye',
+  'cleanservice', 'antiedit', 'abuse', 'nsfw', 'biolink', 'cleanblue',
+  'ignoreblue', 'unignoreblue', 'msgdelete', 'mediadelete', 'joinrequest',
+  'autodemote', 'setautodemote', 'rmnight', 'setsticker', 'instantplay',
+]);
+
 function userCode(result) {
   return `<code>${result.user_id ?? result.chat_id ?? 0}</code>`;
 }
@@ -74,6 +89,21 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
   if (r.action === 'pass' || r.action === 'ignored') return null;
   if (r.action === 'unhandled') return null;
 
+  // Sudo toggles use `sudo_usage_toggle` (`sudo/mod.rs` `toggle_arg`).
+  if (r.error === 'usage' && ['logger', 'autoend'].includes(canonical)) {
+    return { text: trf('sudo_usage_toggle', lang, [canonical]) };
+  }
+  // `warn`/`dwarn` share `manage_usage_warn` with the command name substituted.
+  if (r.error === 'usage' && ['warn', 'dwarn'].includes(canonical)) {
+    const body = trf('manage_usage_warn', lang, [canonical]);
+    return { text: trf('manage_usage', lang, [escapeHtml(body)]) };
+  }
+  // `play::handle_video_limit_command` has its own usage lines.
+  if (r.error === 'usage' && canonical === 'videomode') return { text: tr('videomode_usage', lang) };
+  if (r.error === 'usage' && canonical === 'set_video_limit') {
+    return { text: tr('video_limit_usage', lang) };
+  }
+
   // `/get_var`, `/set_var`, `/del_var` have their own upstream usage template.
   if (r.error === 'usage' && ['get_var', 'set_var', 'del_var'].includes(canonical)) {
     return { text: trf('sudo_usage_var', lang, [r.cmd ?? canonical, r.value_suffix ?? '']) };
@@ -81,6 +111,10 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
 
   // Usage errors prefer the per-command `manage_usage_*` template.
   if (r.error === 'usage') {
+    // A handler that already knows the exact upstream literal keeps it (antiflood).
+    if (r.text) return { text: r.text, markup: r.markup };
+    // Plain on/off toggles answer `manage_usage_toggle` (`handle_toggle`).
+    if (TOGGLE_USAGE_COMMANDS.has(canonical)) return { text: toggleUsage(canonical, lang) };
     const specific = `manage_usage_${canonical}`;
     if (tr(specific, lang) !== specific) {
       // Usage templates take `{0}` = command, then optional hint slots.
@@ -339,12 +373,19 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
       return { text: tr('manage_log_channel_unset', lang) };
     case 'logchannel':
       return { text: r.log_channel ? trf('manage_log_channel', lang, [r.log_channel]) : tr('manage_no_log_channel', lang) };
-    case 'logger': {
-      // Sudo activity-centre toggle: usage, status or set acknowledgement.
-      if (r.error === 'usage') return { text: trf('sudo_usage_toggle', lang, ['logger']) };
+    case 'logger':
+    case 'autoend': {
+      // Sudo toggle: usage, status readout, or the set acknowledgement
+      // (`sudo/mod.rs:605`). Both keys are global (`chat_id 0`).
+      if (r.error === 'usage') return { text: trf('sudo_usage_toggle', lang, [canonical]) };
+      if (r.error === 'sudo_only') return { text: tr('sudo_only', lang) };
       const onOff = r.enabled ? tr('sudo_on', lang) : tr('sudo_off', lang);
-      const note = tr('sudo_logger_note', lang);
-      return { text: `${pe('SLIDERS_EQ')} ${trf('sudo_toggle_set', lang, ['LOGGER', onOff, note])}` };
+      const label = String(canonical).toUpperCase();
+      if (r.state === 'status') {
+        return { text: `${pe('SLIDERS_EQ')} ${trf('sudo_toggle_status', lang, [label, onOff, canonical])}` };
+      }
+      const note = canonical === 'autoend' ? tr('sudo_autoend_note', lang) : tr('sudo_logger_note', lang);
+      return { text: `${pe('SLIDERS_EQ')} ${trf('sudo_toggle_set', lang, [label, onOff, note])}` };
     }
 
     // ── Promotions ──
@@ -458,7 +499,7 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
     case 'biolink':
       return {
         text: r.error === 'usage'
-          ? trf('manage_usage_toggle', lang, [canonical])
+          ? toggleUsage(canonical, lang)
           : trf('manage_toggle_set', lang, ['Bio link', ON_OFF(r.enabled, lang)]),
       };
 
@@ -493,6 +534,15 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
       if (r.text) return { text: r.text };
       // fall through to the toggle family when only `enabled` is set
     case 'videomode':
+      if (r.error === 'sudo_only') return { text: tr('sudo_only', lang) };
+      if (r.error === 'usage') return { text: tr('videomode_usage', lang) };
+      if (r.state === 'enabled') return { text: tr('videomode_enabled', lang) };
+      if (r.state === 'disabled') return { text: tr('videomode_disabled', lang) };
+      return {
+        text: trf('videomode_status', lang, [
+          r.enabled ? tr('enabled_caps', lang) : tr('disabled_caps', lang),
+        ]),
+      };
     case 'strongwarn':
     case 'reports':
     case 'approval':
@@ -541,7 +591,7 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
     case 'permitlist':
       // `src/plugins/guardian.rs` replies are English literals, already carded.
       if (r.text) return { text: r.text };
-      return { text: tr('manage_usage_toggle', lang) };
+      return { text: toggleUsage(canonical, lang) };
     case 'approve':
       return { text: trf('manage_approved', lang, [String(r.user_id ?? '')]) };
     case 'unapprove':
@@ -621,7 +671,17 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
     case 'setsticker':
       return { text: r.error === 'usage' ? tr('manage_usage_setsticker', lang) : tr('manage_sticker_set_set', lang) };
     case 'set_video_limit':
-      return { text: r.error === 'usage' ? tr('manage_usage_setflood', lang) : tr('manage_mode_set', lang) };
+      if (r.error === 'sudo_only') return { text: tr('sudo_only', lang) };
+      if (r.error === 'usage') return { text: tr('video_limit_usage', lang) };
+      if (r.state === 'disabled') return { text: tr('video_limit_disabled', lang) };
+      if (r.state === 'set') return { text: trf('video_limit_set', lang, [String(r.minutes ?? 0)]) };
+      return {
+        text: trf('video_limit_status', lang, [
+          Number(r.minutes ?? 0) > 0
+            ? trf('video_limit_minutes', lang, [String(r.minutes)])
+            : tr('video_limit_off', lang),
+        ]),
+      };
     case 'hot':
       return { text: tr('queue_1', lang) };
     case 'ping':

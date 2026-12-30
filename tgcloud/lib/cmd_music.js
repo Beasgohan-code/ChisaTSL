@@ -174,23 +174,64 @@ export async function handleInstantPlay(ctx) {
   return { ok: true, action: 'instantplay', enabled };
 }
 
-export async function handleVideoLimit(ctx) {
-  if (ctx.canonical === 'videomode') {
-    const row = ctx.db?.get
-      ? await ctx.db.get('SELECT value FROM chat_settings WHERE chat_id = ? AND key = ?', [ctx.chatId, 'video_mode'])
-      : null;
-    return { ok: true, action: 'videomode', enabled: row?.value === '1' };
-  }
-  const [count, seconds] = ctx.args.trim().split(/\s+/);
-  const n = Number(count);
-  const s = Number(seconds);
-  if (!Number.isFinite(n) || !Number.isFinite(s)) return usage('set_video_limit', 'set_video_limit <count> <seconds>');
+async function globalSetting(ctx, key, fallback = null) {
+  if (!ctx.db?.get) return fallback;
+  const row = await ctx.db.get('SELECT value FROM chat_settings WHERE chat_id = 0 AND key = ?', [key]);
+  return row ? row.value : fallback;
+}
+
+async function setGlobalSetting(ctx, key, value) {
   await ctx.db?.run?.(
-    `INSERT INTO chat_settings (chat_id, key, value, updated_at) VALUES (?, 'video_limit', ?, ?)
+    `INSERT INTO chat_settings (chat_id, key, value, updated_at) VALUES (0, ?, ?, ?)
      ON CONFLICT(chat_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-    [ctx.chatId, `${n} ${s}`, Date.now()],
+    [key, value, Date.now()],
   );
-  return { ok: true, action: 'set_video_limit', count: n, seconds: s };
+}
+
+/**
+ * `/videomode` and `/set_video_limit` — `play::handle_video_limit_command`
+ * (`src/plugins/play/mod.rs:1317`). Owner/sudo only, and both settings are
+ * **global** (`chat_id 0`): `videomode` defaults to on, `video_limit_min` to 0.
+ */
+export async function handleVideoLimit(ctx) {
+  if (!ctx.isSudo) return { ok: false, action: ctx.canonical, error: 'sudo_only' };
+
+  if (ctx.canonical === 'videomode') {
+    const arg = String(ctx.args ?? '').trim().toLowerCase();
+    if (arg === '') {
+      const on = (await globalSetting(ctx, 'videomode', 'true')) !== 'false';
+      return {
+        ok: true, action: 'videomode', state: 'status', enabled: on, key: 'videomode',
+      };
+    }
+    if (['on', 'enable', 'true', '1'].includes(arg)) {
+      await setGlobalSetting(ctx, 'videomode', 'true');
+      return { ok: true, action: 'videomode', state: 'enabled', enabled: true };
+    }
+    if (['off', 'disable', 'false', '0'].includes(arg)) {
+      await setGlobalSetting(ctx, 'videomode', 'false');
+      return { ok: true, action: 'videomode', state: 'disabled', enabled: false };
+    }
+    return { ok: false, action: 'videomode', error: 'usage' };
+  }
+
+  const arg = String(ctx.args ?? '').trim().toLowerCase();
+  if (arg === '') {
+    const minutes = Number.parseInt(String(await globalSetting(ctx, 'video_limit_min', '0')), 10) || 0;
+    return {
+      ok: true, action: 'set_video_limit', state: 'status', minutes, key: 'video_limit_min',
+    };
+  }
+  if (['disable', 'off', '0'].includes(arg)) {
+    await setGlobalSetting(ctx, 'video_limit_min', '0');
+    return { ok: true, action: 'set_video_limit', state: 'disabled', minutes: 0 };
+  }
+  if (/^\d+$/.test(arg) && Number(arg) > 0) {
+    const minutes = Number(arg);
+    await setGlobalSetting(ctx, 'video_limit_min', String(minutes));
+    return { ok: true, action: 'set_video_limit', state: 'set', minutes };
+  }
+  return { ok: false, action: 'set_video_limit', error: 'usage' };
 }
 
 export async function handleRadio(ctx) {

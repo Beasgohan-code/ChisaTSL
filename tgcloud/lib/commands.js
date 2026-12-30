@@ -275,6 +275,8 @@ export const SUDO_ONLY_COMMANDS = Object.freeze(new Set([
   'ungmuteall', 'ungbanall', 'globalactions', 'globalstatus', 'authorize',
   'unauthorize', 'authorized', 'block', 'unblock', 'blockedusers', 'logger',
   'speedtest', 'autoend', 'usage', 'activevc', 'activevideo', 'ac', 'reboot',
+  // `play::handle_video_limit_command` is owner-or-sudo only upstream.
+  'videomode', 'set_video_limit',
 ]));
 
 /** Commands that anyone in the chat may run without admin rights. */

@@ -662,11 +662,17 @@ export async function handleLogFamily(ctx) {
   }
   if (ctx.canonical === 'logger') {
     // `/logger on|off` is a GLOBAL toggle stored at chat 0 (`setting_bool(0,
-    // "logger")`), and the only argument-less answer upstream gives is the
-    // usage line — there is no status readout.
+    // "logger")`). No argument is the status readout (`toggle_arg` → None).
     const arg = ctx.args.trim().toLowerCase();
     const truthy = ['on', 'enable', 'enabled', 'true', 'yes', '1'];
     const falsy = ['off', 'disable', 'disabled', 'false', 'no', '0'];
+    if (arg === '') {
+      const row = ctx.db?.get
+        ? await ctx.db.get("SELECT value FROM chat_settings WHERE chat_id = 0 AND key = 'logger'")
+        : null;
+      const enabled = ['1', 'true', 'on'].includes(String(row?.value ?? ''));
+      return { ok: true, action: 'logger', state: 'status', enabled };
+    }
     if (!truthy.includes(arg) && !falsy.includes(arg)) {
       return { ok: false, action: 'logger', error: 'usage' };
     }
@@ -688,7 +694,13 @@ export async function handleLogFamily(ctx) {
         }
       }
     }
-    return { ok: true, action: 'logger', enabled: next, destination: Number(ctx.logChatId ?? 0) || 0 };
+    return {
+      ok: true,
+      action: 'logger',
+      state: 'set',
+      enabled: next,
+      destination: Number(ctx.logChatId ?? 0) || 0,
+    };
   }
   const channel = await getSetting(ctx, 'log_channel');
   return { ok: true, action: ctx.canonical, log_channel: channel };
