@@ -36,7 +36,8 @@ test('command parser preserves Multi-MusicBot commands, aliases, and prefixes', 
   assert.equal(parseCommand('/play never gonna give you up')?.canonical, 'play');
   assert.equal(parseCommand('/vplay@ChisaBot song', 'ChisaBot')?.canonical, 'play');
   assert.equal(parseCommand('/vplay@OtherBot song', 'ChisaBot'), null);
-  assert.equal(parseCommand('/next')?.canonical, 'skip');
+  assert.equal(parseCommand('/next'), null); // not a Multi-MusicBot command
+  assert.equal(parseCommand('/cskip')?.canonical, 'skip');
   assert.equal(parseCommand('/end')?.canonical, 'stop');
   assert.equal(parseCommand('/unfilterall')?.canonical, 'unfilterall');
   assert.equal(parseCommand('/removeallfilters')?.canonical, 'unfilterall');
