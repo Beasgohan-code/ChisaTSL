@@ -3,7 +3,10 @@
 _References to `src/...` and `strings/...` point at the upstream `Beasgohan-code/Multi-MusicBot` repository at commit `b12a894`._
 
 Generated from `strings/cmds/en.yml` plus every `match cmd` arm in the Multi-MusicBot Rust sources.
-Verify with `npm test` (`tests/command_parity.test.mjs`).
+Verify with `npm test` (`tests/command_parity.test.mjs`) and
+`node scripts/audit_replies.mjs` (502 dispatches, 0 silent). The `Handler` column
+means a wired dispatcher entry; the reply text for each command is rendered by
+`tgcloud/lib/replies.js` from the upstream string keys.
 
 ## admin
 

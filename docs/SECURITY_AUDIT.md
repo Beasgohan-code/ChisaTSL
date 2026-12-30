@@ -16,7 +16,7 @@ _References to `src/...` and `strings/...` point at the upstream `Beasgohan-code
 2. **Update Deduplication**: Record `update_id` in `processed_updates` table to prevent duplicate execution on retries.
 3. **Zero Credentials in `tgcloud/`**: Never embed `BOT_TOKEN`, `API_HASH`, `STRING_SESSIONS`, or `MONGO_DB_URI` in JavaScript modules. Telegram Serverless injects Bot API access natively.
 4. **No Cross-Replica Secret Leakage**: Keep `STRING_SESSIONS` exclusively inside the Persistent Music Runtime.
-5. **Authorization Consistency**: Recheck requester permissions on every callback action (especially `unfilterall`, `global:*`, `player:stop/skip/pause`).
+5. **Authorization Consistency**: Recheck requester permissions on every callback action (especially `unfilterall`, `global:*`, and the player's `ADMIN`/`VSkip`/`Pages` buttons).
 6. **Input Validation**: Validate durations, lock types, URLs, and command arguments before mutating SQLite or dispatching runtime jobs.
 7. **Rate Limiting**: Enforce per-user and per-chat token buckets for expensive commands (`/play`, `/search`, `/q`, `/tagall`).
 
@@ -32,7 +32,10 @@ _References to `src/...` and `strings/...` point at the upstream `Beasgohan-code
 | Duration clamping (60 s – 366 d) and 60 s – 6 h Guardian bounds | `lib/permissions.js` | `serverless.test.mjs` |
 | Lock-type validation before mutation | `lib/permissions.js` `parseLockTypes` | `serverless.test.mjs` |
 | No credentials in `tgcloud/` | `.gitignore` blocks `.env*`; `.env.example` is template-only | manual |
-| Activity-log redaction of URLs, tokens and secrets | `lib/logger.js` `redactText` | `serverless.test.mjs` |
+| Activity-log redaction of URLs, tokens and secrets | `lib/logger.js` `safeLabel` + `redactText` (upstream `safe_label` port) | `serverless.test.mjs` |
+| Settings callbacks require group-admin rights (`settings_admin_only`) | `handlers/callback_query.js` `canModerate` gate | `callback_ui.test.mjs` |
+| Player panel transport buttons only enqueue runtime jobs, never claim playback | `handlers/callback_query.js` `ADMIN`/`VSkip`/`GetTimer` handlers | `callback_ui.test.mjs` — "player panel callbacks map to runtime jobs" |
+| Every command answers, including refusals (no silent drop) | `lib/replies.js` + denial replies in `handlers/message.js` | `command_parity.test.mjs` — "every canonical command answers Telegram" |
 | Job idempotency via `idempotency_key` + `INSERT OR IGNORE` | `handlers/message.js`, `lib/jobs.js` | `playback_slice.test.mjs` |
 
 ### Still required before production
