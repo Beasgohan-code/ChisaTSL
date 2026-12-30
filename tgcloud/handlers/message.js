@@ -16,6 +16,7 @@ import { t } from '../lib/i18n.js';
 import { makeJob } from '../lib/jobs.js';
 import { handlerFor, scopeFor, CORE_UI_COMMANDS, UNHANDLED_COMMANDS } from '../lib/dispatch.js';
 import { isGroupChat, displayName } from '../lib/cmd_helpers.js';
+import { enforceMessage } from '../lib/enforcement.js';
 
 const ADMIN_STATUSES = new Set(['creator', 'administrator']);
 
@@ -81,7 +82,16 @@ export default async function handleMessage(message, ctx = {}) {
 
   const parsed = parseCommand(text, botUsername);
   if (!parsed) {
-    return { ok: true, ignored: true };
+    // Non-command traffic still runs through the enforcement loop
+    // (locks, blacklisted words/stickers, saved filters, AFK notices).
+    const verdict = await enforceMessage(ctx.api, ctx.db, message);
+    if (verdict.action === 'deleted') {
+      return { ok: true, ...verdict, action: 'enforced_delete' };
+    }
+    if (verdict.action !== 'pass') {
+      return { ok: true, ...verdict };
+    }
+    return { ok: true, ignored: true, ...verdict };
   }
 
   const api = ctx.api;
@@ -111,6 +121,18 @@ export default async function handleMessage(message, ctx = {}) {
 
   const isSudo = await isSudoUser(db, userId);
   const isAdmin = isSudo || (await resolveIsAdmin(api, message, userId));
+
+  // Enforcement mirrors src/plugins/global_actions.rs::enforce_message.
+  const verdict = await enforceMessage(api, db, message, {
+    isAdminOverride: isAdmin,
+    isSudoOverride: isSudo,
+  });
+  if (verdict.action === 'deleted') {
+    return { ok: true, ...verdict, action: 'enforced_delete', canonical: parsed.canonical };
+  }
+  if (verdict.action === 'filter_reply' || verdict.action === 'afk_reply') {
+    return { ok: true, ...verdict, canonical: parsed.canonical };
+  }
 
   // ── Preflight gates (mirror `handle_message` in src/core/bot/mod.rs) ──
   if (isGroupChat(message) && (await isChatBlacklisted(db, chatId)) && !isSudo) {

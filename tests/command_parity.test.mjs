@@ -62,9 +62,11 @@ async function makeDb() {
   return db;
 }
 
-function messageFor(canonical, userId) {
+let chatSeq = 0;
+
+function messageFor(canonical, userId, chatId = CHAT_ID) {
   return {
-    chat: { id: CHAT_ID, type: 'supergroup', title: 'Test Group' },
+    chat: { id: chatId, type: 'supergroup', title: 'Test Group' },
     from: { id: userId, first_name: 'Tester', username: 'tester' },
     message_id: 42,
     text: `/${canonical} 123456 5m url photo test`,
@@ -105,7 +107,11 @@ test('every command executes through the message handler for owner, admin and me
     for (const canonical of ALL_CANONICAL_COMMANDS) {
       const sink = [];
       const api = makeApi(sink);
-      const res = await handleMessage(messageFor(canonical, userId), { api, db, botUsername: 'ChisaBot' });
+      // Isolated chat per command so stateful commands (locks, blacklists,
+      // filters) cannot mask the handler of the next command.
+      chatSeq += 1;
+      const isolatedChat = -1000000000000 - chatSeq;
+      const res = await handleMessage(messageFor(canonical, userId, isolatedChat), { api, db, botUsername: 'ChisaBot' });
       assert.notEqual(res.action, 'unhandled', `${canonical} must not be unhandled (${role})`);
       results[role].push({ canonical, res });
     }
@@ -118,13 +124,11 @@ test('every command executes through the message handler for owner, admin and me
     assert.notEqual(res.error, 'runtime_error', `${canonical} crashed: ${res.error}`);
   }
 
-  // Sudo-only commands are refused for a plain member.
+  // Sudo-only and admin-only commands are refused for a plain member.
   for (const canonical of ['addsudo', 'broadcast', 'maintenance', 'gban', 'update', 'set_var']) {
     const res = results.member.find((r) => r.canonical === canonical).res;
     assert.equal(res.action, 'sudo_only', `${canonical} must be sudo-only`);
   }
-
-  // Admin-only commands are refused for a plain member.
   for (const canonical of ['ban', 'mute', 'warn', 'lock', 'setwelcome', 'disable']) {
     const res = results.member.find((r) => r.canonical === canonical).res;
     assert.equal(res.action, 'admin_only', `${canonical} must be admin-only`);
@@ -232,4 +236,76 @@ test('disabled commands and blacklisted chats are enforced', async () => {
 
   const sudoStillWorks = await handleMessage(messageFor('ping', SUDO_USER), { api, db });
   assert.equal(sudoStillWorks.action, 'ping');
+});
+
+test('enforcement loop deletes locked content and answers filters/AFK', async () => {
+  const db = await makeDb();
+  const sink = [];
+  const api = makeApi(sink);
+  const chatId = -1005550001111;
+  await db.run('INSERT INTO chat_settings (chat_id, key, value, updated_at) VALUES (?, ?, ?, ?)', [chatId, 'x', 'y', Date.now()]);
+
+  // Lock URLs, then a plain member posts a link.
+  await db.run('INSERT INTO chat_locks (chat_id, lock_type, enabled, updated_at) VALUES (?, ?, 1, ?)', [chatId, 'url', Date.now()]);
+  const linkMsg = {
+    chat: { id: chatId, type: 'supergroup' },
+    from: { id: 777, first_name: 'Spammer' },
+    message_id: 10,
+    text: 'free stuff https://spam.example/promo',
+  };
+  const deleted = await handleMessage(linkMsg, { api, db });
+  assert.equal(deleted.action, 'enforced_delete');
+  assert.equal(deleted.reason, 'lock');
+  assert.equal(deleted.lock_type, 'url');
+  assert.ok(sink.some((c) => c.method === 'deleteMessage' && c.params.message_id === 10));
+
+  // Blacklisted word for the same chat.
+  await db.run(
+    'INSERT INTO chat_blacklist_words (chat_id, word, action, added_by, created_at) VALUES (?, ?, ?, ?, ?)',
+    [chatId, 'badword', 'delete', SUDO_USER, Date.now()],
+  );
+  const wordMsg = {
+    chat: { id: chatId, type: 'supergroup' },
+    from: { id: 778, first_name: 'Member' },
+    message_id: 11,
+    text: 'you badword person',
+  };
+  const wordDeleted = await handleMessage(wordMsg, { api, db });
+  assert.equal(wordDeleted.reason, 'blacklist_word');
+
+  // Saved filter responds with its content.
+  await db.run(
+    'INSERT INTO filters (chat_id, keyword, content, source_message_id, updated_at) VALUES (?, ?, ?, ?, ?)',
+    [chatId, 'docs', '<b>Docs</b> at example.com', null, Date.now()],
+  );
+  const filterMsg = {
+    chat: { id: chatId, type: 'supergroup' },
+    from: { id: 779, first_name: 'Member' },
+    message_id: 12,
+    text: 'where are the docs',
+  };
+  const replied = await handleMessage(filterMsg, { api, db });
+  assert.equal(replied.action, 'filter_reply');
+  assert.equal(replied.keyword, 'docs');
+
+  // AFK notice when replying to an AFK user.
+  await db.run(
+    'INSERT INTO afk_state (chat_id, user_id, reason, started_at) VALUES (?, ?, ?, ?)',
+    [chatId, 780, 'lunch', Date.now()],
+  );
+  const afkMsg = {
+    chat: { id: chatId, type: 'supergroup' },
+    from: { id: 779, first_name: 'Member' },
+    message_id: 13,
+    text: 'are you there',
+    reply_to_message: { message_id: 9, from: { id: 780, first_name: 'AFKUser' } },
+  };
+  const afkReply = await handleMessage(afkMsg, { api, db });
+  assert.equal(afkReply.action, 'afk_reply');
+  assert.equal(afkReply.user_id, 780);
+
+  // Admins bypass every lock.
+  const adminLink = { ...linkMsg, from: { id: ADMIN_USER, first_name: 'Admin' }, message_id: 14 };
+  const allowed = await handleMessage(adminLink, { api, db });
+  assert.notEqual(allowed.action, 'enforced_delete');
 });
