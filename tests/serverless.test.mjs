@@ -101,8 +101,11 @@ test('player caption & 6-row keyboard preserve Chisa presentation and Stop icon'
     upNext: null,
     autoplay: false,
   });
-  assert.match(caption, /Chisa · Playing/);
-  assert.match(caption, /Queue empty · \/play/);
+  // Exact `now_playing_state_body` heading and Up-Next block.
+  assert.match(caption, /<b>Chisa<\/b> · <i>sᴛᴀʀᴛᴇᴅ sᴛʀᴇᴀᴍɪɴɢ<\/i>/);
+  assert.match(caption, /ǫᴜᴇᴜᴇ ᴇᴍᴘᴛʏ · \/play/);
+  assert.match(caption, /ᴅᴜʀᴀᴛɪᴏɴ :<\/b> <code>03:20<\/code>/);
+  assert.match(caption, /ᴛɢ:\/\/user\?id=42/.source ? /tg:\/\/user\?id=42/ : /x/);
 
   const richKb = buildPlayerKeyboard({
     chatId: -100123, vidid: 'vid1', paused: false, autoplay: true, premiumEmojis: true,
@@ -125,9 +128,10 @@ test('player caption & 6-row keyboard preserve Chisa presentation and Stop icon'
   assert.equal(stopRich.icon_custom_emoji_id, STOP_CUSTOM_EMOJI_ID);
   assert.match(richKb.inline_keyboard[0][0].text, /^\d{2}:\d{2} .+ \d{2}:\d{2}$/);
 
-  const plainKb = buildPlayerKeyboard({ paused: true, autoplay: false, premiumEmojis: false });
-  assert.equal(plainKb.inline_keyboard[2][1].text, '⏹ sᴛᴏᴘ');
-  assert.equal(plainKb.inline_keyboard[2][1].icon_custom_emoji_id, undefined);
+  const plainKb = buildPlayerKeyboard({ chatId: -100123, vidid: 'vid1', paused: true, autoplay: false });
+  // Labels come from the `panel_btn_*` string keys, not hard-coded text.
+  assert.equal(plainKb.inline_keyboard[2][1].text, 'sᴛᴏᴘ');
+  assert.equal(plainKb.inline_keyboard[2][1].icon_custom_emoji_id, STOP_CUSTOM_EMOJI_ID);
   assert.equal(plainKb.inline_keyboard[1][0].text, 'ʀᴇsᴜᴍᴇ');
   assert.equal(plainKb.inline_keyboard[3][1].text, 'ᴀᴜᴛᴏ : ᴏғғ');
 });

@@ -3,10 +3,28 @@
  */
 
 import { helpKeyboardRows } from './help.js';
+import {
+  audioQualityRows,
+  authUsersRows,
+  cleanmodeRows,
+  fmtSecs,
+  instantplayRows,
+  languageRows,
+  mainRows,
+  menuPagesRows,
+  nowPlayingStateBody,
+  pbtn,
+  playmodeUsersRows,
+  settingRows,
+} from './panels.js';
+import { emojiId } from './premium_emoji.js';
+import { languageList, tr } from './i18n.js';
+import { videoQualityRows } from './panels.js';
 
 export const DEFAULT_SUPPORT_URL = 'https://t.me/ChisaSupport';
 export const DEFAULT_UPDATES_URL = 'https://t.me/ChisaUpdates';
-export const STOP_CUSTOM_EMOJI_ID = '6066654031588107383';
+/** `emoji_id("STOP")` — Fiona pack id, exactly what `pbtn(.., Some("STOP"))` sends. */
+export const STOP_CUSTOM_EMOJI_ID = emojiId('STOP');
 
 /** Re-exported so callers keep a single import site for help metadata. */
 export { ALL_HELP_CATEGORIES as HELP_CATEGORIES } from './help.js';
@@ -94,6 +112,11 @@ export function formatDuration(seconds, isLive = false) {
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
 }
 
+/** `fmt_secs`-style clock used by the player timer button. */
+export function formatClock(seconds) {
+  return fmtSecs(Number(seconds) || 0);
+}
+
 export function buildProgressBar(positionSec, durationSec, width = 10) {
   if (!Number.isFinite(positionSec) || !Number.isFinite(durationSec) || durationSec <= 0) {
     return '━━━━━━━━━━';
@@ -103,44 +126,39 @@ export function buildProgressBar(positionSec, durationSec, width = 10) {
   return `${'━'.repeat(pos)}●${'─'.repeat(Math.max(0, width - 1 - pos))}`;
 }
 
+/**
+ * Now Playing caption — exact `rich_panels::now_playing_state_body`.
+ * Accepts the queued-track shape used across this port and maps it onto the
+ * upstream fields before rendering.
+ */
 export function buildPlayerCaption({
   status = 'playing',
   track,
+  tracks = null,
   upNext = null,
-  positionSec = 0,
   autoplay = true,
+  lang = 'en',
 }) {
-  const heading = status === 'paused' ? 'Chisa · Paused' : 'Chisa · Playing';
-  const title = escapeHtml(String(track?.title || 'Unknown Track').slice(0, 72));
-  const dur = formatDuration(track?.duration_sec, track?.is_live);
-  const mediaMode = escapeHtml(track?.media_mode === 'video' ? 'Video' : 'Audio');
-  const requesterName = escapeHtml(track?.requested_by_name || 'User');
-  const requesterId = track?.requested_by || 0;
-  const requesterLink = requesterId
-    ? `<a href="tg://user?id=${requesterId}">${requesterName}</a>`
-    : requesterName;
-
-  const lines = [
-    `<b>${heading}</b>`,
-    `<b>${title}</b>`,
-    `<blockquote>▸ Duration: <code>${dur}</code>\n▸ Type: <i>${mediaMode}</i>\n▸ Requested by: ${requesterLink}</blockquote>`,
-  ];
-
-  if (upNext) {
-    const nextTitle = escapeHtml(String(upNext.title || 'Unknown Track').slice(0, 60));
-    const nextDur = formatDuration(upNext.duration_sec, upNext.is_live);
-    lines.push(
-      `<blockquote><b>Up Next</b>\n${nextTitle}\n<code>${nextDur}</code></blockquote>`,
-    );
-  } else {
-    lines.push(
-      autoplay
-        ? '<blockquote><b>Up Next</b>\nAutoplay enabled</blockquote>'
-        : '<blockquote>Queue empty · /play</blockquote>',
-    );
-  }
-
-  return lines.join('\n');
+  const normalized = (() => {
+    if (!track) return {};
+    const requestedBy = track.requested_by_name ?? track.requested_by ?? 'User';
+    return {
+      ...track,
+      kind: track.kind ?? (track.media_mode === 'video' ? 'Video' : 'Audio'),
+      requested_by: requestedBy,
+      requested_by_id: Number(track.requested_by_id ?? track.requested_by ?? 0),
+      duration_label: track.duration_label ?? formatDuration(track.duration_sec, track.is_live),
+      source_url: track.source_url ?? null,
+    };
+  })();
+  const list = Array.isArray(tracks) && tracks.length ? tracks : (upNext ? [normalized, upNext] : [normalized]);
+  return nowPlayingStateBody({
+    track: normalized,
+    tracks: list,
+    autoplay,
+    paused: status === 'paused',
+    lang,
+  });
 }
 
 export function buildPlayerKeyboard({
@@ -150,52 +168,19 @@ export function buildPlayerKeyboard({
   autoplay = true,
   positionSec = 0,
   durationSec = 0,
-  premiumEmojis = true,
+  lang = 'en',
 } = {}) {
-  const stopBtn = {
-    text: premiumEmojis ? 'sᴛᴏᴘ' : '⏹ sᴛᴏᴘ',
-    callback_data: `ADMIN Stop|${chatId}`,
-    style: 'danger',
-  };
-  if (premiumEmojis) {
-    stopBtn.icon_custom_emoji_id = STOP_CUSTOM_EMOJI_ID;
-  }
-
-  // Exact `rich_panels::main_rows` — 6 rows, upstream callback IDs.
   return {
-    inline_keyboard: [
-      [{
-        text: `${formatClock(positionSec)} ${buildProgressBar(positionSec, durationSec)} ${formatClock(durationSec)}`,
-        callback_data: 'GetTimer',
-        style: paused ? 'primary' : 'success',
-      }],
-      [
-        paused
-          ? { text: 'ʀᴇsᴜᴍᴇ', callback_data: `ADMIN Pp|${chatId}`, style: 'success' }
-          : { text: 'ᴘᴀᴜsᴇ', callback_data: `ADMIN Pp|${chatId}`, style: 'primary' },
-        { text: 'sᴋɪᴘ', callback_data: `ADMIN Skip|${chatId}`, style: 'primary' },
-      ],
-      [
-        { text: 'ʀᴇᴘʟᴀʏ', callback_data: `ADMIN Replay|${chatId}`, style: 'primary' },
-        stopBtn,
-      ],
-      [
-        { text: 'ᴘʟᴀʏʟɪsᴛ', callback_data: `add_playlist ${vidid}`, style: 'success' },
-        {
-          text: autoplay ? 'ᴀᴜᴛᴏ : ᴏɴ' : 'ᴀᴜᴛᴏ : ᴏғғ',
-          callback_data: `AutoplayToggle|${chatId}`,
-          style: autoplay ? 'success' : 'primary',
-        },
-      ],
-      [
-        { text: 'ᴍᴇɴᴜ', callback_data: `PanelMarkup ${vidid}|${chatId}`, style: 'primary' },
-        { text: 'sᴜɢɢᴇsᴛ', callback_data: `GetSuggestions|${chatId}`, style: 'primary' },
-      ],
-      [
-        { text: 'ǫᴜᴇᴜᴇ', callback_data: `GetQueued g|${vidid}`, style: 'primary' },
-        { text: 'ᴄʟᴏsᴇ', callback_data: 'close', style: 'danger' },
-      ],
-    ],
+    inline_keyboard: mainRows({
+      chatId,
+      vidid,
+      played: formatClock(positionSec),
+      duration: formatClock(durationSec),
+      percent: durationSec > 0 ? (positionSec / durationSec) * 100 : 0,
+      paused,
+      autoplay,
+      lang,
+    }),
   };
 }
 
@@ -208,238 +193,45 @@ export function buildControlsMenuKeyboard({
   vidid = '0',
   page = 0,
   paused = false,
+  lang = 'en',
 } = {}) {
-  const p = ((page % 3) + 3) % 3;
-  const nav = (pageIndex) => [
-    { text: 'ᴘʀᴇᴠ', callback_data: `Pages Back|${pageIndex}|${vidid}|${chatId}`, style: 'primary' },
-    { text: 'ʙᴀᴄᴋ', callback_data: `MainMarkup ${vidid}|${chatId}`, style: 'primary' },
-    { text: 'ɴᴇxᴛ', callback_data: `Pages Forw|${pageIndex}|${vidid}|${chatId}`, style: 'primary' },
-  ];
-
-  if (p === 0) {
-    return {
-      inline_keyboard: [
-        [
-          paused
-            ? { text: 'ʀᴇsᴜᴍᴇ', callback_data: `ADMIN Pp|${chatId}`, style: 'success' }
-            : { text: 'ᴘᴀᴜsᴇ', callback_data: `ADMIN Pp|${chatId}`, style: 'primary' },
-          { text: 'sᴋɪᴘ', callback_data: `ADMIN Skip|${chatId}`, style: 'primary' },
-          { text: 'sᴛᴏᴘ', callback_data: `ADMIN Stop|${chatId}`, style: 'danger' },
-        ],
-        [
-          { text: 'ǫᴜᴇᴜᴇ', callback_data: `GetQueued g|${vidid}`, style: 'primary' },
-          { text: 'ʟᴏᴏᴘ', callback_data: `ADMIN Loop|${chatId}`, style: 'primary' },
-        ],
-        nav(0),
-      ],
-    };
-  }
-  if (p === 1) {
-    return {
-      inline_keyboard: [
-        [
-          { text: 'ᴍᴜᴛᴇ', callback_data: `ADMIN Mute|${chatId}`, style: 'danger' },
-          { text: 'ᴜɴᴍᴜᴛᴇ', callback_data: `ADMIN Unmute|${chatId}`, style: 'success' },
-        ],
-        [
-          { text: 'sʜᴜғғʟᴇ', callback_data: `ADMIN Shuffle|${chatId}`, style: 'primary' },
-          { text: 'ᴠᴏᴛᴇ-sᴋɪᴘ', callback_data: `VSkip|${chatId}`, style: 'primary' },
-        ],
-        nav(1),
-      ],
-    };
-  }
-  return {
-    inline_keyboard: [
-      [
-        { text: '-10s', callback_data: `ADMIN 1|${chatId}`, style: 'primary' },
-        { text: '+10s', callback_data: `ADMIN 2|${chatId}`, style: 'primary' },
-      ],
-      [
-        { text: '-30s', callback_data: `ADMIN 3|${chatId}`, style: 'primary' },
-        { text: '+30s', callback_data: `ADMIN 4|${chatId}`, style: 'primary' },
-      ],
-      nav(2),
-    ],
-  };
+  return { inline_keyboard: menuPagesRows({ chatId, vidid, page, paused, lang }) };
 }
 
-/** `mm:ss` clock label used inside the progress button. */
-export function formatClock(seconds) {
-  if (!Number.isFinite(seconds) || seconds <= 0) return '00:00';
-  const mins = Math.floor(seconds / 60);
-  const secs = Math.floor(seconds % 60);
-  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+export function buildSettingMarkup(lang = 'en') {
+  return { inline_keyboard: settingRows(lang) };
 }
 
-/**
- * Exact `setting_markup` from `src/utils/inline.rs`.
- */
-export function buildSettingMarkup() {
-  return {
-    inline_keyboard: [
-      [
-        { text: 'Audio Quality', callback_data: 'AQ', style: 'primary' },
-        { text: 'Video Quality', callback_data: 'VQ', style: 'primary' },
-      ],
-      [
-        { text: 'Auth Users', callback_data: 'AU', style: 'primary' },
-        { text: 'Language', callback_data: 'LG', style: 'primary' },
-      ],
-      [
-        { text: 'Play Mode', callback_data: 'PM', style: 'primary' },
-        { text: 'Clean Mode', callback_data: 'CM', style: 'primary' },
-      ],
-      [{ text: 'Instant Play', callback_data: 'IP', style: 'success' }],
-      [{ text: 'Close', callback_data: 'close', style: 'danger' }],
-    ],
-  };
+/** Exact `audio_quality_markup`. */
+export function buildAudioQualityMarkup(current = 'HIGH', lang = 'en') {
+  return { inline_keyboard: audioQualityRows(lang, current) };
 }
 
-function qualityBtn(label, cb, selected) {
-  return selected
-    ? { text: label, callback_data: cb, style: 'success' }
-    : { text: label, callback_data: cb };
+/** Exact `video_quality_markup`. */
+export function buildVideoQualityMarkup(current = 'HD_720p', lang = 'en') {
+  return { inline_keyboard: videoQualityRows(lang, current) };
 }
 
-/**
- * Exact `audio_quality_markup` from `src/utils/inline.rs`.
- */
-export function buildAudioQualityMarkup(current = 'HIGH') {
-  return {
-    inline_keyboard: [
-      [
-        qualityBtn('Low', 'LOW', current === 'LOW'),
-        qualityBtn('Medium', 'MEDIUM', current === 'MEDIUM'),
-      ],
-      [
-        qualityBtn('High', 'HIGH', current === 'HIGH'),
-        qualityBtn('Studio', 'STUDIO', current === 'STUDIO'),
-      ],
-      [
-        { text: 'Back', callback_data: 'settingsback_helper' },
-        { text: 'Close', callback_data: 'close', style: 'danger' },
-      ],
-    ],
-  };
+/** Exact `auth_users_markup`. */
+export function buildAuthUsersMarkup(everyoneMode = false, lang = 'en') {
+  return { inline_keyboard: authUsersRows(lang, everyoneMode) };
 }
 
-/**
- * Exact `video_quality_markup` from `src/utils/inline.rs`.
- */
-export function buildVideoQualityMarkup(current = 'HD_720p') {
-  return {
-    inline_keyboard: [
-      [
-        qualityBtn('360p', 'SD_360p', current === 'SD_360p'),
-        qualityBtn('480p', 'SD_480p', current === 'SD_480p'),
-      ],
-      [
-        qualityBtn('720p', 'HD_720p', current === 'HD_720p'),
-        qualityBtn('1080p', 'FHD_1080p', current === 'FHD_1080p'),
-      ],
-      [
-        qualityBtn('2K', 'QHD_2K', current === 'QHD_2K'),
-        qualityBtn('4K', 'UHD_4K', current === 'UHD_4K'),
-      ],
-      [
-        { text: 'Back', callback_data: 'settingsback_helper' },
-        { text: 'Close', callback_data: 'close', style: 'danger' },
-      ],
-    ],
-  };
+/** Exact `playmode_users_markup`. */
+export function buildPlaymodeUsersMarkup({ direct = true, groupAuth = false, playtypeEveryone = true, lang = 'en' } = {}) {
+  return { inline_keyboard: playmodeUsersRows(lang, { direct, groupAuth, playtypeEveryone }) };
 }
 
-/**
- * Exact `auth_users_markup` from `src/utils/inline.rs`.
- */
-export function buildAuthUsersMarkup(everyoneMode = false) {
-  return {
-    inline_keyboard: [
-      [
-        {
-          text: everyoneMode ? 'Auth: Everyone' : 'Auth: Admins Only',
-          callback_data: 'AUTH',
-          style: 'primary',
-        },
-      ],
-      [{ text: 'Auth List', callback_data: 'AUTHLIST', style: 'primary' }],
-      [
-        { text: 'Back', callback_data: 'settingsback_helper' },
-        { text: 'Close', callback_data: 'close', style: 'danger' },
-      ],
-    ],
-  };
+/** Exact `cleanmode_settings_markup`. */
+export function buildCleanmodeSettingsMarkup({ cleanmode = false, commanddelete = false, lang = 'en' } = {}) {
+  return { inline_keyboard: cleanmodeRows(lang, { cleanmode, commanddelete }) };
 }
 
-/**
- * Exact `playmode_users_markup` from `src/utils/inline.rs`.
- */
-export function buildPlaymodeUsersMarkup({ direct = true, groupAuth = false, playtypeEveryone = true } = {}) {
-  return {
-    inline_keyboard: [
-      [
-        { text: 'Search Mode', callback_data: 'SEARCHANSWER' },
-        { text: direct ? 'Direct' : 'Inline', callback_data: 'MODECHANGE', style: 'primary' },
-      ],
-      [
-        { text: 'Auth Mode', callback_data: 'AUTHANSWER' },
-        { text: groupAuth ? 'Everyone' : 'Admins Only', callback_data: 'CHANNELMODECHANGE', style: 'primary' },
-      ],
-      [
-        { text: 'Play Type', callback_data: 'PLAYTYPEANSWER' },
-        { text: playtypeEveryone ? 'Everyone' : 'Admins Only', callback_data: 'PLAYTYPECHANGE', style: 'primary' },
-      ],
-      [
-        { text: 'Back', callback_data: 'settingsback_helper' },
-        { text: 'Close', callback_data: 'close', style: 'danger' },
-      ],
-    ],
-  };
+/** Exact `instantplay_markup`. */
+export function buildInstantplayMarkup(enabled = true, lang = 'en') {
+  return { inline_keyboard: instantplayRows(lang, enabled) };
 }
 
-/**
- * Exact `cleanmode_settings_markup` from `src/utils/inline.rs`.
- */
-export function buildCleanmodeSettingsMarkup({ cleanmode = false, commanddelete = false } = {}) {
-  return {
-    inline_keyboard: [
-      [
-        { text: 'Clean Mode', callback_data: 'CMANSWER' },
-        { text: cleanmode ? 'Enabled' : 'Disabled', callback_data: 'CLEANMODE', style: cleanmode ? 'success' : 'danger' },
-      ],
-      [
-        { text: 'Command Delete', callback_data: 'COMMANDANSWER' },
-        { text: commanddelete ? 'Enabled' : 'Disabled', callback_data: 'COMMANDELMODE', style: commanddelete ? 'success' : 'danger' },
-      ],
-      [
-        { text: 'Back', callback_data: 'settingsback_helper' },
-        { text: 'Close', callback_data: 'close', style: 'danger' },
-      ],
-    ],
-  };
-}
-
-/**
- * Exact `instantplay_markup` from `src/utils/inline.rs`.
- */
-export function buildInstantplayMarkup(enabled = true) {
-  return {
-    inline_keyboard: [
-      [{ text: 'Instant Play', callback_data: 'INSTANTPLAYANSWER' },
-        { text: enabled ? 'Enabled' : 'Disabled', callback_data: 'INSTANTPLAYCHANGE', style: enabled ? 'success' : 'danger' },
-      ],
-      [
-        { text: 'Back', callback_data: 'settingsback_helper' },
-        { text: 'Close', callback_data: 'close', style: 'danger' },
-      ],
-    ],
-  };
-}
-
-/**
- * Exact `stats_buttons` from `src/utils/inline.rs`.
- */
 export function buildStatsButtons(isSudo = false) {
   const topRow = isSudo
     ? [
@@ -539,41 +331,15 @@ export function buildAutoplayMarkup(chatId, enabled = true) {
   };
 }
 
-export const AVAILABLE_LANGUAGES = Object.freeze([
-  ['en', 'English'], ['ar', 'العربية'], ['as', 'অসমীয়া'], ['bg', 'Български'],
-  ['bn', 'বাংলা'], ['ckb', 'کوردی'], ['cs', 'Čeština'], ['da', 'Dansk'],
-  ['de', 'Deutsch'], ['el', 'Ελληνικά'], ['es', 'Español'], ['fa', 'فارسی'],
-  ['fi', 'Suomi'], ['fil', 'Filipino'], ['fr', 'Français'], ['gu', 'ગુજરાતી'],
-  ['he', 'עברית'], ['hi', 'हिन्दी'], ['hu', 'Magyar'], ['id', 'Indonesia'],
-  ['it', 'Italiano'], ['ja', '日本語'], ['kn', 'ಕನ್ನಡ'], ['ko', '한국어'],
-  ['ml', 'മലയാളം'], ['mr', 'मराठी'], ['ms', 'Melayu'], ['my', 'မြန်မာ'],
-  ['ne', 'नेपाली'], ['nl', 'Nederlands'], ['no', 'Norsk'], ['or', 'ଓଡ଼ିଆ'],
-  ['pa', 'ਪੰਜਾਬੀ'], ['pl', 'Polski'], ['ps', 'پښتو'], ['pt', 'Português'],
-  ['ro', 'Română'], ['ru', 'Русский'], ['si', 'සිංහල'], ['sk', 'Slovenčina'],
-  ['sv', 'Svenska'], ['sw', 'Kiswahili'], ['ta', 'தமிழ்'], ['te', 'తెలుగు'],
-  ['th', 'ไทย'], ['tr', 'Türkçe'], ['uk', 'Українська'], ['ur', 'اردو'],
-  ['vi', 'Tiếng Việt'], ['zh', '中文'],
-]);
+/** Native language names straight from the shipped string packs. */
+export const AVAILABLE_LANGUAGES = Object.freeze(languageList());
 
 /**
- * Exact 2-column `languages_keyboard` from `src/utils/inline.rs`.
+ * Exact 2-column `languages_keyboard` (`inline::languages_keyboard`): native
+ * names, current locale marked success, then Back + Close.
  */
-export function buildLanguagesKeyboard(currentLang = 'en') {
-  const rows = [];
-  for (let i = 0; i < AVAILABLE_LANGUAGES.length; i += 2) {
-    rows.push(
-      AVAILABLE_LANGUAGES.slice(i, i + 2).map(([code, name]) => ({
-        text: name,
-        callback_data: `languages:${code}`,
-        ...(code === currentLang ? { style: 'success' } : {}),
-      })),
-    );
-  }
-  rows.push([
-    { text: 'Back', callback_data: 'settingsback_helper' },
-    { text: 'Close', callback_data: 'close', style: 'danger' },
-  ]);
-  return { inline_keyboard: rows };
+export function buildLanguagesKeyboard(currentLang = 'en', lang = 'en') {
+  return { inline_keyboard: languageRows(languageList(), currentLang, lang) };
 }
 
 /**
