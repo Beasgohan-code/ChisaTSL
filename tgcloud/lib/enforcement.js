@@ -3,7 +3,7 @@
  * and the filter / AFK / lock handlers that run before command dispatch.
  */
 
-import { enqueueGuardianJob, getGuardianSettings } from './moderation.js';
+import { enqueueGuardianJob, getGuardianSettings, guardianPermitted } from './moderation.js';
 
 const URL_PATTERN = /(https?:\/\/|www\.|t\.me\/|telegram\.me\/)\S+/i;
 
@@ -144,12 +144,13 @@ export async function enforceMessage(api, db, message, { isAdminOverride = null,
 
   // 5. Guardian delayed deletion for ordinary member messages
   const guardian = await getGuardianSettings(db, chatId);
-  if (guardian?.enabled) {
-    const hasMedia = Boolean(
-      message.photo || message.video || message.audio || message.document
-      || message.voice || message.sticker || message.animation,
-    );
-    const delay = hasMedia ? guardian.media_delay_sec : guardian.edit_delay_sec;
+  // Media messages use the media timer; anything else only arms the edit timer.
+  const hasMedia = Boolean(
+    message.photo || message.video || message.audio || message.document
+    || message.voice || message.sticker || message.animation,
+  );
+  if (guardian?.enabled && hasMedia && !(await guardianPermitted(db, chatId, userId))) {
+    const delay = guardian.media_delay_sec;
     if (delay) {
       await enqueueGuardianJob(db, {
         chatId,

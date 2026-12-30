@@ -257,16 +257,40 @@ test('permissions, Guardian duration bounds, lock validation, and moderation han
     unknown: ['bogus'],
   });
 
-  const rGuard = await handleMessage({ chat: { id: 10 }, from: { id: 1 }, text: '/setdelay 5m' }, {});
+  const { DatabaseSync } = await import('node:sqlite');
+  const { applySchema, createSqliteAdapter } = await import('../tgcloud/lib/db.js');
+  const raw = new DatabaseSync(':memory:');
+  await applySchema(createSqliteAdapter(raw));
+  const db = createSqliteAdapter(raw);
+  const sink = [];
+  const api = {
+    sendMessage: async (params) => {
+      sink.push({ method: 'sendMessage', params });
+      return { message_id: 500 + sink.length };
+    },
+    getChatMember: async () => ({ status: 'creator' }),
+  };
+  const GROUP = { id: -1001, type: 'supergroup', title: 'Test HQ' };
+  await db.run('INSERT INTO sudo_users (user_id, added_by, created_at) VALUES (?, ?, ?)', [1, 1, Date.now()]);
+
+  const rGuard = await handleMessage({ chat: GROUP, from: { id: 1 }, text: '/setdelay 5m' }, { api, db });
   assert.equal(rGuard.ok, true);
   assert.equal(rGuard.seconds, 300);
   assert.equal(rGuard.revision, 1);
+  // `/setdelay` arms BOTH timers, exactly like `guardian::configure`.
+  assert.match(rGuard.text, /Edit delay: 300s · Media delay: 300s/);
 
-  const rRaid = await handleMessage({ chat: { id: 10 }, from: { id: 1 }, text: '/raid on' }, {});
+  // `/guard` takes only on|off; a duration is a usage error upstream.
+  const rGuardUsage = await handleMessage({ chat: GROUP, from: { id: 1 }, text: '/guard 5m' }, { api, db });
+  assert.equal(rGuardUsage.ok, true);
+  assert.match(rGuardUsage.text, /Usage: \/guard on or \/guard off/);
+
+  const rRaid = await handleMessage({ chat: GROUP, from: { id: 1 }, text: '/raid on' }, { api, db });
   assert.equal(rRaid.ok, true);
   assert.equal(rRaid.enabled, true);
+  assert.match(rRaid.text, /Join-request raid shield <b>on<\/b>/);
 
-  const rLock = await handleMessage({ chat: { id: 10 }, from: { id: 1 }, text: '/lock url photo unknown1' }, {});
+  const rLock = await handleMessage({ chat: GROUP, from: { id: 1 }, text: '/lock url photo unknown1' }, { api, db });
   assert.equal(rLock.ok, true);
   assert.deepEqual(rLock.saved, ['url', 'photo']);
   assert.deepEqual(rLock.unknown, ['unknown1']);

@@ -65,6 +65,21 @@ export async function setLocks(db, chatId, lockTypes, enabled, now = Date.now())
 }
 
 /**
+ * `guardian::active` — an enabled Guardian with a live timer never schedules for
+ * a permitted user. Expired permits are ignored (and left for `/permitlist`).
+ */
+export async function guardianPermitted(db, chatId, userId, now = Date.now()) {
+  if (!db?.get) return false;
+  const row = await db.get(
+    'SELECT expires_at FROM guardian_permits WHERE chat_id = ? AND user_id = ?',
+    [chatId, userId],
+  );
+  if (!row) return false;
+  const expires = Number(row.expires_at ?? 0);
+  return !Number.isFinite(expires) || expires === 0 || expires > now;
+}
+
+/**
  * Schedule a Guardian delayed-deletion job for a message.
  * Returns the job id, or `null` when no delay applies.
  */
@@ -74,9 +89,14 @@ export async function enqueueGuardianJob(db, {
   if (!db?.run || !Number.isFinite(delaySec) || delaySec <= 0) return null;
   const jobId = `g:${chatId}:${messageId}:${kind}`;
   await db.run(
+    // Duplicate updates/edits never extend the first observed deadline
+    // (upstream inserts with `$setOnInsert`); MIN keeps the earliest one.
     `INSERT INTO guardian_jobs (job_id, chat_id, message_id, revision, kind, due_at, status)
      VALUES (?, ?, ?, ?, ?, ?, 'pending')
-     ON CONFLICT(job_id) DO UPDATE SET due_at = excluded.due_at, revision = excluded.revision, status = 'pending'`,
+     ON CONFLICT(job_id) DO UPDATE SET
+       due_at = MIN(guardian_jobs.due_at, excluded.due_at),
+       revision = excluded.revision,
+       status = 'pending'`,
     [jobId, chatId, messageId, revision, kind, now + delaySec * 1000],
   );
   return jobId;

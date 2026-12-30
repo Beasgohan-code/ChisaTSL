@@ -20,10 +20,20 @@ export const CORE_UI_COMMANDS = Object.freeze([
   'start', 'help', 'ping', 'stats', 'gstats', 'lang', 'settings',
 ]);
 
+/**
+ * Guardian commands carry their own authorization check (`owner OR both Ban
+ * users + Add admins rights`) and their own English refusal card, so the
+ * generic admin gate must not answer for them first.
+ */
+export const GUARDIAN_COMMANDS = Object.freeze(
+  new Set(['guard', 'setdelay', 'editdelay', 'mediadelay', 'permit', 'unpermit', 'permitlist']),
+);
+
 const SCOPE = (canonical) => {
   if (SUDO_ONLY_COMMANDS.has(canonical)) return 'sudo';
   if (PUBLIC_COMMANDS.has(canonical)) return 'public';
   if (CORE_UI_COMMANDS.includes(canonical)) return 'public';
+  if (GUARDIAN_COMMANDS.has(canonical)) return 'guardian';
   return 'admin';
 };
 
@@ -92,7 +102,7 @@ const CATEGORY = Object.freeze({
   quote: 'media', quote_custom: 'media', quotly: 'media',
   guard: 'guardian', setdelay: 'guardian', editdelay: 'guardian',
   mediadelay: 'guardian', permit: 'guardian', unpermit: 'guardian',
-  permitlist: 'guardian', raid: 'guardian', joinrequest: 'guardian',
+  permitlist: 'guardian', raid: 'admin', joinrequest: 'admin',
   addsudo: 'sudo', delsudo: 'sudo', sudolist: 'sudo', broadcast: 'sudo',
   blacklistchat: 'sudo', whitelistchat: 'sudo', blacklistedchat: 'sudo',
   maintenance: 'sudo', logger: 'sudo', get_var: 'sudo', set_var: 'sudo',

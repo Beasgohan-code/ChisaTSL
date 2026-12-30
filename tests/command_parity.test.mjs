@@ -95,7 +95,8 @@ test('no canonical command is left without a handler', () => {
   for (const canonical of ALL_CANONICAL_COMMANDS) {
     if (['start', 'help', 'ping', 'stats', 'gstats', 'lang', 'settings'].includes(canonical)) continue;
     assert.ok(handlerFor(canonical), `${canonical} needs a handler`);
-    assert.ok(['public', 'admin', 'sudo'].includes(scopeFor(canonical)), `${canonical} needs a scope`);
+    // `guardian` is its own scope: Guardian commands authorize themselves.
+    assert.ok(['public', 'admin', 'sudo', 'guardian'].includes(scopeFor(canonical)), `${canonical} needs a scope`);
   }
 });
 

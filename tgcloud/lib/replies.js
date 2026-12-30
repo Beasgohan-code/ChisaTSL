@@ -460,6 +460,8 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
       return { text: trf('manage_toggle_set', lang, ['Night mode', ON_OFF(r.enabled, lang)]) };
     case 'antiedit':
     case 'raid':
+      if (r.text) return { text: r.text };
+      return { text: trf('manage_toggle_set', lang, ['Raid mode', ON_OFF(r.enabled, lang)]) };
     case 'stickers':
     case 'videomode':
     case 'strongwarn':
@@ -489,19 +491,21 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
     case 'mediadelay':
     case 'setmediadelay':
     case 'setmsgdelay':
+      // Guardian's own timers answer with the upstream card; the manage
+      // `setmsgdelay`/`setmediadelay` family keeps the localized toggle text.
+      if (r.text) return { text: r.text };
       return {
         text: r.error === 'usage'
           ? tr('manage_usage_setflood', lang)
           : trf('manage_toggle_set', lang, [canonical, String(r.seconds ?? r.value ?? 0)]),
       };
     case 'guard':
-      return { text: r.error === 'usage' ? tr('manage_usage_toggle', lang) : trf('manage_toggle_set', lang, ['Guardian', ON_OFF(r.enabled, lang)]) };
     case 'permit':
-      return { text: trf('manage_approved', lang, [String(r.user_id ?? '')]) };
     case 'unpermit':
-      return { text: trf('manage_approved_removed', lang, [1]) };
     case 'permitlist':
-      return { text: Array.isArray(r.users) && r.users.length ? listText(r.users, (u) => `• <code>${u}</code>`, '') : tr('manage_none', lang) };
+      // `src/plugins/guardian.rs` replies are English literals, already carded.
+      if (r.text) return { text: r.text };
+      return { text: tr('manage_usage_toggle', lang) };
     case 'approve':
       return { text: trf('manage_approved', lang, [String(r.user_id ?? '')]) };
     case 'unapprove':

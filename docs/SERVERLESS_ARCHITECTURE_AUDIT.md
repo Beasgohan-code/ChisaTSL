@@ -41,6 +41,7 @@ Telegram Update (Message / CallbackQuery / InlineQuery / PreCheckout)
 ┌──────────────────────────────────────────────────────────┐
 │  Telegram Serverless Control Plane (tgcloud/)            │
 │  - handlers/message.js          (Commands, AFK, Flood)   │
+│  - handlers/edited_message.js   (Guardian, antiedit)     │
 │  - handlers/callback_query.js   (Player, Menus, Confirms)│
 │  - handlers/inline_query.js     (Track search)           │
 │  - handlers/chat_member.js      (Bot/User join events)   │
@@ -79,12 +80,13 @@ Ported control plane (`tgcloud/`), measured in this sandbox:
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Unit/integration suite | `npm test` | **63/63 pass** on real in-memory `node:sqlite` |
+| Unit/integration suite | `npm test` | **70/70 pass** on real in-memory `node:sqlite` |
 | Reply coverage | `node scripts/audit_replies.mjs` | **502/502 dispatches answered, 0 silent, 0 errors** |
 | Command surface | `tests/command_parity.test.mjs` | 321 aliases → 251 canonical, `UNHANDLED_COMMANDS === []` |
 | Callback surface | `tests/callback_ui.test.mjs` | every emitted `callback_data` is dispatched |
 | Localized templates | `tests/command_parity.test.mjs` | no rendered reply leaves an unfilled `{n}` |
 | Render primitives | `tests/rich_render.test.mjs` | `fmt_secs`, `xeno_bar`, `pbtn*`, `promote_mode`, `truncate_html`, `tr`/`trf`/`t` |
+| Edits & Guardian | `tests/edits_guardian.test.mjs` | gban/gmute edit deletion, Guardian edit timer + permits, `/antiedit` exemptions, `/raid` rights pre-flight, Guardian authorization |
 | Help grid | `tests/serverless.test.mjs`, `tests/callback_ui.test.mjs` | 25 categories, 4 cols × 6 rows, 2 pages, exact nav callbacks |
 
 Upstream baseline (recorded earlier, this sandbox):

@@ -234,7 +234,37 @@ and `handle_my_chat_member` (`:1560`); `handlers/chat_join_request.js` ports
   `cb_gbanned`, and `maintenance=1` in chat `0` answers `cb_maintenance` (both
   alerts), exactly like the upstream preamble.
 
-## 12. Command replies
+## 12. Edited messages and Guardian
+
+`handlers/edited_message.js` ports `handle_edited_message` (`src/core/bot/mod.rs:1375`):
+
+- groups/supergroups only; bot senders are ignored;
+- a globally **banned or muted** sender's edit is deleted (reason `gban`/`gmute`),
+  mirroring `global_actions::enforce_message`;
+- the Guardian **edit timer** then schedules a `kind: 'edit'` job; repeat edits never
+  extend the first deadline and `/permit` users are excluded (`guardian::active`);
+- `/antiedit on` deletes the edit unless the sender is the bot owner/sudo, approved in
+  the chat, the chat itself, or an admin (`getChatMember` creator/administrator).
+- Media-only messages (no text/caption) now also run the enforcement loop, so photo
+  locks, blacklisted stickers and the Guardian **media** timer fire on them too.
+
+`lib/cmd_guardian_extra.js` forwards `guardian.rs::on_message`:
+
+- `/guard on|off` (a duration is a *usage error*; `/setdelay` arms both timers,
+  `/editdelay` edits only + media off, `/mediadelay` media only + edit off);
+- `/permit`, `/unpermit` (reply, no extra args, 100-user cap), `/permitlist`;
+- every reply is the upstream English `🛡️ <b>Guardian</b>` card — Guardian has no
+  catalogued strings — and the saved card reports `Edit delay: {}s · Media delay: {}s`;
+- authorization is group-only + **owner or admin with BOTH Ban users and Add admins
+  rights**; anonymous channel senders are refused. Guardian commands therefore carry
+  their own `guardian` scope so the generic admin gate never answers for them.
+
+`/raid` (`src/plugins/manage/mod.rs:1571`) answers a status card with usage, refuses
+to enable unless the bot holds **Invite users** (proved via `getChatMember` when the
+runtime supplies `botId`), and only then persists `raid`. `/joinrequest` stays a plain
+`manage_toggle_set`. Both are admin-scoped.
+
+## 13. Command replies
 
 `tgcloud/lib/replies.js` renders an answer for **every** command result:
 
@@ -248,7 +278,7 @@ and `handle_my_chat_member` (`:1560`); `handlers/chat_join_request.js` ports
 - handlers that already send (e.g. `ping`, `stats`, `/settings`, moderation `say()`)
   are left untouched — the renderer only fires when a handler stayed silent.
 
-## 13. Activity cards (log channel)
+## 14. Activity cards (log channel)
 
 `logger.js` ports `event_card` variants verbatim: `#New_Start`/`#New_User`
 (`identity_card`), `#New_Group`, `#Bot_Added`/`#Bot_Removed`, `🎧 #Playing ·
@@ -259,7 +289,7 @@ Transport accepted`, `#Playback_Not_Accepted`, `#Voice_Released`, `#Voice_Action
 `split_once(' ')`-style stripped exactly like upstream `activity_card`, and
 `safe_label` drops link/secret-like text.
 
-## 14. Callback namespace (all dispatched)
+## 15. Callback namespace (all dispatched)
 
 - Help: `help_menu`, `settings_back_helper`, `help_prev(<p>,<c>)`,
   `help_next(<p>,<c>)`, `help_helper(<Key>,<p>,<c>)`, `help_module(<name>,<p>,<c>)`

@@ -242,7 +242,7 @@ export async function handleAuth(ctx) {
 }
 
 const TOGGLE_KEYS = Object.freeze({
-  antiedit: 'anti_edit',
+  antiedit: 'antiedit',
   nightmode: 'night_mode',
   rmnight: 'night_mode',
   autodemote: 'auto_demote',
@@ -259,10 +259,71 @@ const TOGGLE_KEYS = Object.freeze({
   nsfwunfree: 'nsfw_free',
   biofree: 'bio_free',
   biounfree: 'bio_free',
-  raid: 'raid',
   joinrequest: 'joinrequest',
   lockdown: 'lockdown',
 });
+
+/**
+ * `/raid on|off` — `src/plugins/manage/mod.rs:1571`.
+ *
+ * Turning the shield on first proves the bot may actually decline requests
+ * (owner, or admin with Invite users); a failed check leaves the setting alone.
+ * The upstream text names MongoDB because upstream is Mongo-backed — this port
+ * says "saved" without naming a store it does not use.
+ */
+export async function handleRaid(ctx) {
+  const current = (await getSetting(ctx, 'raid', '0')) === '1';
+  const want = parseOnOff(ctx.args);
+  if (want === null) {
+    return {
+      ok: true,
+      action: 'raid',
+      enabled: current,
+      text: `🛡️ Join-request raid shield: <b>${current ? 'on' : 'off'}</b>. `
+        + 'Usage: /raid on|off. When on, new unapproved join requests are declined; '
+        + 'existing members/direct invite joins are unaffected.',
+    };
+  }
+  const botId = ctx.botId ?? ctx.botUserId;
+  if (want && botId && ctx.api?.getChatMember) {
+    let canInvite = false;
+    try {
+      const member = await ctx.api.getChatMember({ chat_id: ctx.chatId, user_id: botId });
+      canInvite = member?.status === 'creator'
+        || (member?.status === 'administrator' && Boolean(member.can_invite_users));
+    } catch {
+      canInvite = false;
+    }
+    if (!canInvite) {
+      return {
+        ok: false,
+        action: 'raid',
+        error: 'missing_invite_rights',
+        enabled: current,
+        text: '⚠️ Bot needs Invite users administrator permission to decline join requests. Shield was not changed.',
+      };
+    }
+  }
+  try {
+    await setChatSetting(ctx.db, ctx.chatId, 'raid', want ? '1' : '0');
+  } catch {
+    return {
+      ok: false,
+      action: 'raid',
+      error: 'unconfirmed',
+      enabled: current,
+      text: '⚠️ Raid setting not confirmed saved; inspect /raid before retrying.',
+    };
+  }
+  const stored = (await getSetting(ctx, 'raid', '0')) === '1';
+  return {
+    ok: true,
+    action: 'raid',
+    enabled: stored,
+    text: `🛡️ Join-request raid shield <b>${stored ? 'on' : 'off'}</b>. `
+      + 'Saved. No existing members were removed.',
+  };
+}
 
 export async function handleToggle(ctx) {
   const key = TOGGLE_KEYS[ctx.canonical];
@@ -544,7 +605,7 @@ export const SETTINGS_COMMANDS = Object.freeze({
   nsfwunfree: handleToggle,
   biofree: handleToggle,
   biounfree: handleToggle,
-  raid: handleToggle,
+  raid: handleRaid,
   joinrequest: handleToggle,
   nsfwlist: handleListSimple,
   biofreelist: handleListSimple,

@@ -6,7 +6,7 @@ Every feature from `Beasgohan-code/Multi-MusicBot` (`b12a894`, branch `arena/2a8
 
 Status Legend: **Working** | **Partially working** | **Broken** | **Missing** | **Unverified**
 
-Evidence for every row below comes from `node --test tests/*.test.mjs` (63 tests) on real `node:sqlite`, plus `node scripts/audit_replies.mjs` (502 dispatches, 0 silent). Anything that needs a live bot token, a live voice chat or FFmpeg is labelled **Unverified** — it has never been run against Telegram from this sandbox.
+Evidence for every row below comes from `node --test tests/*.test.mjs` (70 tests) on real `node:sqlite`, plus `node scripts/audit_replies.mjs` (502 dispatches, 0 silent). Anything that needs a live bot token, a live voice chat or FFmpeg is labelled **Unverified** — it has never been run against Telegram from this sandbox.
 
 ## 1. Command surface
 
@@ -47,13 +47,13 @@ Per-command tables (scope + aliases + handler) live in `docs/COMMAND_INVENTORY.m
 | Moderation | `blsticker`/`addblsticker`/`rmblsticker`/`unblsticker`/`blstickermode` | `src/plugins/manage/mod.rs` | **Working** | `lib/cmd_settings.js` + `chat_blacklist_stickers` |
 | Moderation | `approve`/`unapprove`/`unapproveall`/`approval`/`approved` | `src/plugins/manage/mod.rs` | **Working** | `lib/cmd_settings.js` + `approved_users` |
 | Moderation | `auth`/`unauth`/`authusers`/`authorize`/`unauthorize`/`authorized` | `src/plugins/sudo/mod.rs` | **Working** | `lib/cmd_settings.js`, `lib/cmd_sudo.js` |
-| Moderation | `nightmode`/`rmnight`/`antiedit`/`autodemote`/`msgdelete`/`mediadelete`/`msgstatus`/`mediastatus`/`setmsgdelay`/`setmediadelay` | `src/plugins/manage/mod.rs` | **Working** (settings persisted; enforcement in `tasks/guardian_sweep.js`) | `lib/cmd_settings.js` |
+| Moderation | `nightmode`/`rmnight`/`antiedit`/`autodemote`/`msgdelete`/`mediadelete`/`msgstatus`/`mediastatus`/`setmsgdelay`/`setmediadelay` | `src/plugins/manage/mod.rs` | **Working** (settings persisted; `/antiedit` enforced on `edited_message` updates; deletions run in `tasks/guardian_sweep.js`) | `lib/cmd_settings.js` + `handlers/edited_message.js` |
 | Moderation | `cleanblue`/`ignoreblue`/`unignoreblue`/`listblue`/`nsfw*`/`biofree*`/`biolink` | `src/plugins/manage/mod.rs` | **Working** | `lib/cmd_settings.js` |
 | Moderation | `raid`, `joinrequest`, `welcomemute`, `cleanservice` | `src/plugins/manage/mod.rs` | **Working** (raid decline, join-request Approve/Dismiss cards, welcome-mute + `verify:` unmute) | `lib/cmd_settings.js` + `handlers/chat_join_request.js` + `handlers/callback_query.js` |
 | Greetings | `welcome`, `setwelcome`, `resetwelcome`, `cleanwelcome`, `goodbye`, `setgoodbye`, `resetgoodbye`, `cleangoodbye` | `src/plugins/manage/mod.rs` | **Working** (`format_member_template` slots, clean-mode deletion, `chat_member` ignores bots; media greetings need the media worker) | `lib/cmd_settings.js` + `handlers/chat_member.js` |
 | Rules & Logs | `rules`/`setrules`/`clearrules`, `setlog`/`unsetlog`/`logchannel`/`logger` | `src/plugins/manage/mod.rs` | **Working** | `lib/cmd_settings.js` |
 | Filters & Notes | `filter`/`filters`/`unfilter`/`delfilter`/`unfilterall`/`stopfilter`, `notes`/`get`/`clear`/`save`/`saved`/`export`/`import` | `src/utils/saved_filters.rs` | **Working** (markup rendering still pending) | `lib/content.js` + `lib/cmd_settings.js` |
-| Guardian | `guard`/`setdelay`/`editdelay`/`mediadelay`/`permit`/`unpermit`/`permitlist` | `src/plugins/guardian.rs` | **Working** (60s–6h bounds enforced) | `lib/cmd_guardian_extra.js` + `tasks/guardian_sweep.js` |
+| Guardian | `guard`/`setdelay`/`editdelay`/`mediadelay`/`permit`/`unpermit`/`permitlist` | `src/plugins/guardian.rs` | **Working** (group-only, owner or both Ban+Add-admin rights, 60s–6h bounds, permit exclusion, `$setOnInsert`-style non-extending deadlines, exact Guardian card texts) | `lib/cmd_guardian_extra.js` + `handlers/edited_message.js` + `tasks/guardian_sweep.js` |
 | AFK | `afk`, `.afk`, `brb`, `off`, `on` | `src/utils/afk.rs` | **Working** | `lib/cmd_guardian_extra.js` + `afk_state` |
 | Tagging | `tagall`/`all`/`@all`/`mentionall`/`admintag`/`tagoff`/`tagstatus`/`settag`/`canceltag` | `src/utils/tag_sessions.rs` | **Working** (50-user cap per batch) | `lib/cmd_settings.js` |
 | Global Actions | `gban`/`ungban`/`gbanned`/`gmute`/`ungmute`/`gmuted`/`ungmuteall`/`ungbanall`/`globalactions`/`globalstatus` | `src/plugins/global_actions.rs` | **Working** | `lib/cmd_sudo.js` + `global_bans`/`global_mutes` |

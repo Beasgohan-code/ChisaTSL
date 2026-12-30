@@ -12,7 +12,7 @@ the persistent Rust voice-chat runtime (`tgcalls` / `ferogram`).
 | Canonical commands / aliases | **251 / 321** (regenerated from the upstream sources) |
 | Commands with a wired handler | **251** (`UNHANDLED_COMMANDS === []`) |
 | SQLite tables | **35** |
-| Automated tests | **63** (`npm test`, no network, no secrets) |
+| Automated tests | **70** (`npm test`, no network, no secrets) |
 | Reply coverage | **502/502** dispatches answered (`node scripts/audit_replies.mjs`) |
 | Verified live on Telegram | **No** — deployment and voice-chat playback need your credentials |
 
@@ -32,7 +32,7 @@ the persistent Rust voice-chat runtime (`tgcalls` / `ferogram`).
   - `lib/ui.js` — every upstream inline keyboard + Chisa cards
   - `lib/queue.js`, `lib/jobs.js`, `lib/playback.js` — single authoritative playback state
   - `lib/runtime_client.js`, `lib/runtime_dispatch_client.js` — HMAC-SHA256 `2026-12-v1` contract
-  - `handlers/` — `message.js`, `callback_query.js`, `inline_query.js`, `chat_member.js`, `chat_join_request.js`
+  - `handlers/` — `message.js`, `edited_message.js`, `callback_query.js`, `inline_query.js`, `chat_member.js`, `chat_join_request.js`
   - `endpoints/` — `health.js`, `player.js`, `runtime_event.js`
   - `tasks/` — `runtime_dispatch.js`, `guardian_sweep.js`
 - **`docs/`**
@@ -56,7 +56,7 @@ the persistent Rust voice-chat runtime (`tgcalls` / `ferogram`).
 ## Run tests
 
 ```bash
-npm test                        # 63 tests, real in-memory node:sqlite
+npm test                        # 70 tests, real in-memory node:sqlite
 node scripts/audit_replies.mjs  # 502 dispatches → answered / silent / errors
 ```
 

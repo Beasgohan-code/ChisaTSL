@@ -408,18 +408,21 @@ test('guard schedules delayed deletion jobs that guardian_sweep executes', async
   const sink = [];
   const api = { ...makeApi(sink), getChatMember: async () => ({ status: 'member' }) };
 
-  const guard = await handleMessage(
-    { chat: { id: CHAT_ID, type: 'supergroup' }, from: { id: SUDO_USER, first_name: 'Owner' }, text: '/guard 5m' },
+  // `/setdelay` arms both timers (`/guard 5m` is a usage error upstream).
+  const delay = await handleMessage(
+    { chat: { id: CHAT_ID, type: 'supergroup', title: 'HQ' }, from: { id: SUDO_USER, first_name: 'Owner' }, text: '/setdelay 5m' },
     { api, db },
   );
-  assert.equal(guard.ok, true);
-  assert.equal(guard.settings.enabled, 1);
+  assert.equal(delay.ok, true);
+  assert.equal(delay.seconds, 300);
+  assert.match(delay.text, /Edit delay: 300s · Media delay: 300s/);
 
+  // Guardian only schedules media messages on send; edits use the edit timer.
   const memberMsg = {
     chat: { id: CHAT_ID, type: 'supergroup' },
     from: { id: 808, first_name: 'Member' },
     message_id: 77,
-    text: 'hello there',
+    photo: [{ file_id: 'p1' }],
   };
   const scheduled = await handleMessage(memberMsg, { api, db });
   assert.equal(scheduled.action, 'guardian_scheduled');

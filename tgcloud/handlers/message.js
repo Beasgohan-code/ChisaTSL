@@ -91,8 +91,18 @@ async function isMaintenance(db) {
  * preserving command names, aliases, permissions, and UI surfaces.
  */
 export default async function handleMessage(message, ctx = {}) {
-  if (!message || (!message.text && !message.caption)) {
-    return { ok: true, ignored: true };
+  if (!message) return { ok: true, ignored: true };
+
+  // Media-only messages have no text/caption but still need the enforcement
+  // loop: locks on photos/stickers/videos, blacklisted stickers and the
+  // Guardian media timer all key off the message, not its text.
+  if (!message.text && !message.caption) {
+    const mediaVerdict = await enforceMessage(ctx.api, ctx.db, message);
+    if (mediaVerdict.action === 'deleted') {
+      return { ok: true, ...mediaVerdict, action: 'enforced_delete' };
+    }
+    if (mediaVerdict.action !== 'pass') return { ok: true, ...mediaVerdict };
+    return { ok: true, ignored: true, ...mediaVerdict };
   }
 
   const chatId = message.chat?.id;
