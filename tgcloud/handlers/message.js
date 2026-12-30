@@ -12,7 +12,6 @@ import {
   buildLanguagesKeyboard,
   buildPingCard,
   buildStatsCard,
-  buildQueueCard,
   escapeHtml,
 } from '../lib/ui.js';
 import { preloadLanguage, t, tm, tr, trf } from '../lib/i18n.js';

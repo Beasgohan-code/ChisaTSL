@@ -85,8 +85,11 @@ unfilled `{n}` placeholder.
 
 ## 5. Remaining gaps (honest list)
 
-1. **Media worker** — Quotly/sticker PNG rendering, `setgpic`, media greetings need
-   FFmpeg + fonts on the persistent runtime.
+1. **Media worker** — Quotly/sticker PNG rendering, `setgpic`, media greetings, and the
+   `/start`/`/help`/`/ping` video+thumbnail delivery (`send_start_media`,
+   `send_help_media`, `send_photo_cached`) need FFmpeg + fonts + a file cache on the
+   persistent runtime. Until then those commands send the exact caption and keyboard
+   as text.
 2. **Live verification** — `npx tgcloud push` deployment, live Bot API webhooks and
    real voice-chat playback have never been executed from this sandbox.
 3. **Runtime binding** — the Rust `tgcalls`/`ferogram` service must implement

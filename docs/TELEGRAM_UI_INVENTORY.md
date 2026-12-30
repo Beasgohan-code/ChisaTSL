@@ -40,7 +40,12 @@ Last verified: 40 tests green (`npm test`), `node scripts/audit_replies.mjs` →
 
 ## 3. Public `/start`
 
-- Caption: `start_1` (premium `<tg-emoji>` + `<blockquote>`), `{0}` = bot mention.
+- **Group** caption: `start_7` (`ɪ'ᴍ ᴀʟɪᴠᴇ & ʀᴇᴀᴅʏ!` + `ᴜᴘᴛɪᴍᴇ : {0}`) — the group
+  panel is the uptime card, not the private welcome card.
+- **Private** caption: `welcome_headline` in bold, then `start_1` with `{0}` = bot
+  mention and the first `<blockquote>` upgraded to `<blockquote expandable>`.
+- `?start=help` deep link opens `help_1` + the help grid directly.
+- Every caption goes through `rich_md` → premium promotion → `truncate_html`.
 - Private keyboard — `inline::private_panel`, **4 rows**:
   1. `Add Me` (`t.me/<bot>?startgroup=true`)
   2. `Updates` | `Support`
@@ -62,6 +67,10 @@ Last verified: 40 tests green (`npm test`), `node scripts/audit_replies.mjs` →
 - Labels: `short_help_label` → `help_cat_<short>` (`notes & filters→notes`,
   `group tools→tools`, `blacklists→blist`, `security→secure`, `muting→mute`),
   small-caps fallback. Icons: `help_emoji_key` (see `HELP_EMOJI_KEYS`).
+- Upstream sends these captions through `send_start_media` / `send_help_media`
+  (START_VIDEO_URL video or START/HELP image, falling back to text). This port has
+  no media worker yet, so `/start`, `/help` and `/ping` deliver the **text** form
+  with the same caption and keyboard; the media upgrade is listed in the gaps.
 - Nav: `ᴘʀᴇᴠ` (`help_prev_btn`, `help_prev(<page>,<close>)`), Close
   (`close`) **or** Back (`settingsback_helper`) depending on `close`, `ɴᴇxᴛ`
   (`help_next_btn`, `help_next(<page>,<close>)`).
@@ -145,6 +154,12 @@ Sub-menus (each `editMessageReplyMarkup`, Back → `settingsback_helper`, Close 
 
 ## 8. Queue / stats / autoplay panels
 
+- `GetQueued <cplay>|<vidid>` renders `queued_tracks_title` (`{0}` icon, `{1}` count),
+  one line per track (`▶️` for the current one, `•` for the rest, `[duration]` —
+  requester), `ʀᴇᴍᴏᴠᴇ #n` danger buttons for tracks 2–6 (`remove_btn`, callback
+  `qdel <idx>|<cplay>`), then `queue_back_markup`.
+- `/queue` command reply uses `queue_2` when empty, otherwise the same
+  `queued_tracks_title` listing.
 - `queue_markup`: `Queued list` → `GetQueued <cplay>|<vidid>`, `close`.
 - `queue_back_markup`: `ʙᴀᴄᴋ` → `queue_back_timer <cplay>`, `close`.
 - `get_stats_markup`: `Global Top 10 Stats` (`TOPMARKUPGET`), `GetStatsNow
@@ -155,7 +170,27 @@ Sub-menus (each `editMessageReplyMarkup`, Back → `settingsback_helper`, Close 
 - `autoplay_markup`: `autoplay_turn_off`/`autoplay_turn_on` →
   `AutoplayToggle|<chat>`, then Close.
 
-## 9. Command replies
+## 9. `/ping`
+
+`ping_check_title` probe (`📶 ᴘɪɴɢ ᴄʜᴇᴄᴋ`) is edited into `ping_status_panel` with
+`{0}` `WIFI_PING`, `{1}` `BOLT_FAST`, `{2}` measured latency (ms), `{3}`
+`CLOCK_DURATION`, `{4}` uptime, `{5}` `DATABASE`, `{6}` RAM %, `{7}` `CPU_SERVER`,
+`{8}` CPU %, `{9}` `FOLDER`, `{10}` disk %, `{11}` `TIMER`, plus
+`support_group_markup` (`sᴜᴘᴘᴏʀᴛ` URL button). Latency measures delivery of the
+probe message, never callback latency.
+
+## 10. `/logger` and `/setlog`
+
+- `/setlog <channel_id>` parses an integer id, verifies reachability with
+  `getChat` (`manage_log_channel_unreachable` on failure), persists
+  `log_channel`, and posts `manage_modlog_set_announce` into that chat.
+- `/unsetlog` → `manage_log_channel_unset`; `/logchannel` → `manage_log_channel`
+  or `manage_no_log_channel`.
+- `/logger on|off` is the **sudo activity-centre toggle** (`sudo_toggle_set` +
+  `sudo_logger_note`), and enabling sends the `Activity Center` test card to the
+  configured `logger_id`.
+
+## 11. Command replies
 
 `tgcloud/lib/replies.js` renders an answer for **every** command result:
 
@@ -169,7 +204,7 @@ Sub-menus (each `editMessageReplyMarkup`, Back → `settingsback_helper`, Close 
 - handlers that already send (e.g. `ping`, `stats`, `/settings`, moderation `say()`)
   are left untouched — the renderer only fires when a handler stayed silent.
 
-## 10. Activity cards (log channel)
+## 12. Activity cards (log channel)
 
 `logger.js` ports `event_card` variants verbatim: `#New_Start`/`#New_User`
 (`identity_card`), `#New_Group`, `#Bot_Added`/`#Bot_Removed`, `🎧 #Playing ·
@@ -180,7 +215,7 @@ Transport accepted`, `#Playback_Not_Accepted`, `#Voice_Released`, `#Voice_Action
 `split_once(' ')`-style stripped exactly like upstream `activity_card`, and
 `safe_label` drops link/secret-like text.
 
-## 11. Callback namespace (all dispatched)
+## 13. Callback namespace (all dispatched)
 
 - Help: `help_menu`, `settings_back_helper`, `help_prev(<p>,<c>)`,
   `help_next(<p>,<c>)`, `help_helper(<Key>,<p>,<c>)`, `help_module(<name>,<p>,<c>)`
