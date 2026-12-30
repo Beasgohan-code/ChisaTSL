@@ -7,7 +7,7 @@
  * handler already sent its own message.
  */
 import { tr, trf, tm } from './i18n.js';
-import { escapeHtml } from './premium_emoji.js';
+import { escapeHtml, pe } from './premium_emoji.js';
 
 const ON_OFF = (value, lang) => (value ? tr('manage_on', lang) : tr('manage_off', lang));
 
@@ -74,8 +74,15 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
   if (r.action === 'pass' || r.action === 'ignored') return null;
   if (r.action === 'unhandled') return null;
 
-  // Usage errors carry the canonical command name.
-  if (r.error === 'usage') return { text: trf('manage_usage', lang, [`/${canonical}`]) };
+  // Usage errors prefer the per-command `manage_usage_*` template.
+  if (r.error === 'usage') {
+    const specific = `manage_usage_${canonical}`;
+    if (tr(specific, lang) !== specific) {
+      // Usage templates take `{0}` = command, then optional hint slots.
+      return { text: tm(specific, lang, [`/${canonical}`, '', '', '']) };
+    }
+    return { text: trf('manage_usage', lang, [`/${canonical}`]) };
+  }
 
   switch (canonical) {
     // ── Music / playback (jobs handed to the persistent runtime) ──
@@ -257,7 +264,10 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
     case 'note_clear':
       return { text: trf('manage_notes_deleted', lang, [r.cleared ?? 0]) };
     case 'note_get':
-      return { text: String(r.text ?? '') || tr('manage_note_not_found', lang) };
+      return {
+        text: String(r.note?.content ?? r.text ?? '')
+          || trf('manage_note_not_found_short', lang, [String(r.requested ?? r.name ?? '')]),
+      };
     case 'rules':
       return { text: r.rules ? tr('manage_rules_updated', lang) : tr('manage_no_rules', lang) };
     case 'setrules':
@@ -303,12 +313,27 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
     case 'invitelink':
       return { text: String(r.invite_link ?? '') || tr('manage_invite_link_failed', lang) };
     case 'setlog':
-      return { text: trf('manage_log_channel_set', lang, [escapeHtml(String(r.value ?? '')), escapeHtml(String(r.value ?? ''))]) };
+      if (r.error === 'usage') return { text: tr('manage_usage_setlog', lang) };
+      if (r.error === 'unreachable') {
+        return { text: trf('manage_log_channel_unreachable', lang, [escapeHtml(String(r.detail ?? ''))]) };
+      }
+      return {
+        text: trf('manage_log_channel_set', lang, [
+          escapeHtml(String(r.title ?? tr('manage_log_chat_fallback', lang))),
+          escapeHtml(String(r.value ?? '')),
+        ]),
+      };
     case 'unsetlog':
       return { text: tr('manage_log_channel_unset', lang) };
     case 'logchannel':
-    case 'logger':
       return { text: r.log_channel ? trf('manage_log_channel', lang, [r.log_channel]) : tr('manage_no_log_channel', lang) };
+    case 'logger': {
+      // Sudo activity-centre toggle: usage, status or set acknowledgement.
+      if (r.error === 'usage') return { text: trf('sudo_usage_toggle', lang, ['logger']) };
+      const onOff = r.enabled ? tr('sudo_on', lang) : tr('sudo_off', lang);
+      const note = tr('sudo_logger_note', lang);
+      return { text: `${pe('SLIDERS_EQ')} ${trf('sudo_toggle_set', lang, ['LOGGER', onOff, note])}` };
+    }
 
     // ── Promotions ──
     case 'promote':

@@ -28,6 +28,8 @@ import {
 import { makeJob } from '../lib/jobs.js';
 import { addTrackToPlaylist, listPlaylists } from '../lib/playlists.js';
 import { preloadLanguage, t, tr, trf } from '../lib/i18n.js';
+import { fmtSecs, pbtn } from '../lib/panels.js';
+import { escapeHtml, pe } from '../lib/premium_emoji.js';
 
 const AUDIO_QUALITIES = new Set(['LOW', 'MEDIUM', 'HIGH', 'STUDIO']);
 const VIDEO_QUALITIES = new Set(['SD_360p', 'SD_480p', 'HD_720p', 'FHD_1080p', 'QHD_2K', 'UHD_4K']);
@@ -412,25 +414,44 @@ export default async function handleCallbackQuery(query, ctx = {}) {
 
   // --- Queued list + per-track delete (mirrors tools/mod.rs "GetQueued" / "qdel") ---
   if (data.startsWith('GetQueued ')) {
-    const [cplay, vidid] = data.slice('GetQueued '.length).split('|');
+    // Exact `GetQueued <cplay>|<vidid>` panel: `queued_tracks_title`, one line per
+    // track, `ʀᴇᴍᴏᴠᴇ #n` danger buttons for tracks 2..6, then queue_back_markup.
+    const rest = data.slice('GetQueued '.length);
+    const cplay = rest.split('|')[0] || 'g';
+    const targetChat = cplay === 'c'
+      ? Number((await getSetting(db, chatId, 'channel_play', chatId)) || chatId)
+      : chatId;
     const tracks = db?.all
-      ? await db.all('SELECT track_id, title, duration_sec, requested_by_name AS requested_by FROM queues WHERE chat_id = ? ORDER BY position ASC LIMIT 15', [chatId])
+      ? await db.all(
+        'SELECT track_id, title, duration_sec, requested_by_name AS requested_by FROM queues WHERE chat_id = ? ORDER BY position ASC LIMIT 15',
+        [targetChat],
+      )
       : [];
     if (!tracks.length) {
-      await answer(t('queue_empty'), true);
-      return { ok: true, action: 'GetQueued', queued: 0 };
+      await answer(tr('queue_2', lang), true);
+      return { ok: true, action: 'GetQueued', queued: 0, cplay };
     }
-    const lines = [`<b>Queued Tracks</b> — ${tracks.length}`];
+    const lines = [trf('queued_tracks_title', lang, [pe('QUEUE_LIST'), tracks.length])];
+    const buttons = [];
     tracks.forEach((track, idx) => {
       const marker = idx === 0 ? '▶️' : '•';
-      lines.push(`${marker} <b>${idx + 1}.</b> ${track.title} <code>[${track.duration_sec ?? 0}s]</code> — ${track.requested_by ?? 'Unknown'}`);
+      const label = escapeHtml(String(track.title ?? 'Unknown').slice(0, 80));
+      const dur = escapeHtml(fmtSecs(Number(track.duration_sec ?? 0)));
+      const who = escapeHtml(String(track.requested_by ?? 'Unknown'));
+      lines.push(`${marker} <b>${idx + 1}.</b> ${label} <code>[${dur}]</code> — ${who}`);
+      if (idx > 0 && idx <= 5) {
+        buttons.push([pbtn(
+          trf('remove_btn', lang, [idx + 1]),
+          `qdel ${idx}|${cplay}`,
+          'danger',
+          'TRASH_DELETE',
+        )]);
+      }
     });
-    const buttons = tracks.slice(1, 6).map((track, idx) => ([{
-      text: `Remove ${idx + 2}`,
-      callback_data: `qdel ${idx + 1}|${cplay}`,
-      style: 'danger',
-    }]));
-    buttons.push([{ text: 'Back', callback_data: `queue_back_timer ${cplay}`, style: 'primary' }]);
+    buttons.push([
+      pbtn(tr('BACK_BUTTON', lang), `queue_back_timer ${cplay}`, null, 'BACK_ARROW'),
+      pbtn(tr('CLOSE_BUTTON', lang), 'close', 'danger', 'CLOSE'),
+    ]);
     if (api?.editMessageText) {
       await api.editMessageText({
         chat_id: chatId,
@@ -439,9 +460,11 @@ export default async function handleCallbackQuery(query, ctx = {}) {
         parse_mode: 'HTML',
         reply_markup: { inline_keyboard: buttons },
       });
+    } else {
+      await editMarkup({ inline_keyboard: buttons });
     }
     await answer();
-    return { ok: true, action: 'GetQueued', queued: tracks.length, vidid };
+    return { ok: true, action: 'GetQueued', queued: tracks.length, cplay };
   }
 
   if (data.startsWith('qdel ')) {

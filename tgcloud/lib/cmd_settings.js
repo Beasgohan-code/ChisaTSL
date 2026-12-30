@@ -12,6 +12,8 @@ import {
   saveFilter, removeFilter, listFilters,
   saveNote, getNote, listNotes, deleteNote,
 } from './content.js';
+import { t } from './i18n.js';
+import { activityEventCard } from './logger.js';
 
 async function getSetting(ctx, key, fallback = null) {
   if (!ctx.db?.get) return fallback;
@@ -362,14 +364,70 @@ export async function handleNoteFamily(ctx) {
 
 export async function handleLogFamily(ctx) {
   if (ctx.canonical === 'setlog') {
+    // `/setlog <channel_id>`: verify reachability, persist, and announce there —
+    // exactly `manage/mod.rs:setlog`.
     const target = ctx.args.trim();
-    if (!target) return usage('setlog', 'setlog <channel id>');
-    if (ctx.api?.getChat) await ctx.api.getChat({ chat_id: target });
-    return setSetting(ctx, 'log_channel', target);
+    const parsedId = Number.parseInt(target, 10);
+    if (!target || !Number.isFinite(parsedId) || parsedId === 0) {
+      return { ok: false, action: 'setlog', error: 'usage' };
+    }
+    let chat = null;
+    try {
+      chat = await ctx.api?.getChat?.({ chat_id: parsedId });
+    } catch (error) {
+      return { ok: false, action: 'setlog', error: 'unreachable', detail: String(error?.message || error) };
+    }
+    await setSetting(ctx, 'log_channel', String(parsedId));
+    if (ctx.api?.sendMessage) {
+      try {
+        await ctx.api.sendMessage({
+          chat_id: parsedId,
+          text: t('manage_modlog_set_announce', ctx.lang || 'en', [ctx.chatId]),
+          parse_mode: 'HTML',
+        });
+      } catch {
+        /* announcement failure must not undo a saved setting */
+      }
+    }
+    return {
+      ok: true,
+      action: 'setlog',
+      key: 'log_channel',
+      value: String(parsedId),
+      title: chat?.title ?? null,
+    };
   }
   if (ctx.canonical === 'unsetlog') {
     await setSetting(ctx, 'log_channel', '');
     return { ok: true, action: 'unsetlog', cleared: true };
+  }
+  if (ctx.canonical === 'logger') {
+    // Sudo toggle: `logger on|off` → `sudo_toggle_set` + a test delivery on enable.
+    const arg = ctx.args.trim().toLowerCase();
+    const truthy = ['on', 'enable', 'enabled', 'true', 'yes'];
+    const falsy = ['off', 'disable', 'disabled', 'false', 'no'];
+    const current = (await getSetting(ctx, 'logger', '0')) === '1';
+    if (!arg) return { ok: true, action: 'logger', enabled: current };
+    if (!truthy.includes(arg) && !falsy.includes(arg)) {
+      return { ok: false, action: 'logger', error: 'usage' };
+    }
+    const next = truthy.includes(arg);
+    await setSetting(ctx, 'logger', next ? '1' : '0');
+    if (next && ctx.api?.sendMessage) {
+      const destination = Number(await getSetting(ctx, 'logger_id', '0')) || 0;
+      if (destination) {
+        try {
+          await ctx.api.sendMessage({
+            chat_id: destination,
+            text: activityEventCard({ type: 'Enabled' }),
+            parse_mode: 'HTML',
+          });
+        } catch {
+          /* best-effort test delivery, mirrors upstream */
+        }
+      }
+    }
+    return { ok: true, action: 'logger', enabled: next };
   }
   const channel = await getSetting(ctx, 'log_channel');
   return { ok: true, action: ctx.canonical, log_channel: channel };
