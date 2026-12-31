@@ -35,9 +35,63 @@ import {
 import { preloadLanguage, t, tr, trf } from '../lib/i18n.js';
 import { fmtSecs, pbtn } from '../lib/panels.js';
 import { escapeHtml, pe } from '../lib/premium_emoji.js';
+import { richMd } from '../lib/rich_msg.js';
 
 const AUDIO_QUALITIES = new Set(['LOW', 'MEDIUM', 'HIGH', 'STUDIO']);
 const VIDEO_QUALITIES = new Set(['SD_360p', 'SD_480p', 'HD_720p', 'FHD_1080p', 'QHD_2K', 'UHD_4K']);
+
+/** `format_uptime` — compact `2d 4h 12m`, used by `overall_stats_panel`. */
+function formatUptime(totalSeconds = 0) {
+  const secs = Math.max(0, Number(totalSeconds) || 0);
+  const days = Math.floor(secs / 86400);
+  const hours = Math.floor((secs % 86400) / 3600);
+  const mins = Math.floor((secs % 3600) / 60);
+  const bits = [];
+  if (days) bits.push(`${days}d`);
+  if (hours) bits.push(`${hours}h`);
+  bits.push(`${mins}m`);
+  return bits.join(' ');
+}
+
+/** Counts behind the stats panels (`overall_stats_panel`, `stats_*_body`). */
+async function statsCounts(db) {
+  const one = async (sql, params = []) => {
+    if (!db?.get) return 0;
+    const row = await db.get(sql, params);
+    return Number(row?.c ?? 0);
+  };
+  return {
+    chats: await one('SELECT COUNT(*) AS c FROM chats'),
+    users: await one('SELECT COUNT(*) AS c FROM users'),
+    activeVoice: await one("SELECT COUNT(*) AS c FROM playback_sessions WHERE status IN ('playing', 'paused')"),
+    queuedChats: await one('SELECT COUNT(DISTINCT chat_id) AS c FROM queues'),
+    assistants: await one('SELECT COUNT(*) AS c FROM assistant_assignments'),
+    playStats: await one('SELECT COUNT(*) AS c FROM queues'),
+    blacklistedChats: await one('SELECT COUNT(*) AS c FROM blacklisted_chats'),
+    sudoers: await one('SELECT COUNT(*) AS c FROM sudo_users'),
+    gbanned: await one('SELECT COUNT(*) AS c FROM global_bans'),
+    blocked: await one('SELECT COUNT(*) AS c FROM blocked_users'),
+  };
+}
+
+/** `top_tracks` — most-played titles across the queue history. */
+async function topTracks(db, limit = 10) {
+  const rows = db?.all ? await db.all('SELECT current_track_json FROM playback_sessions LIMIT 200') : [];
+  const counts = new Map();
+  for (const row of rows) {
+    try {
+      const track = JSON.parse(row.current_track_json);
+      const title = track?.title || track?.query;
+      if (title) counts.set(title, (counts.get(title) || 0) + 1);
+    } catch {
+      /* ignore malformed rows */
+    }
+  }
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, limit)
+    .map(([title, plays]) => ({ title, plays }));
+}
 
 async function getSetting(db, chatId, key, fallback) {
   if (!db?.get) return fallback;
@@ -65,6 +119,20 @@ export default async function handleCallbackQuery(query, ctx = {}) {
   const editMarkup = async (reply_markup) => {
     if (api?.editMessageReplyMarkup) {
       await api.editMessageReplyMarkup({ chat_id: chatId, message_id: messageId, reply_markup });
+    }
+  };
+  /** Edit the whole message text (`tg_rich.edit_message`). */
+  const editText = async (text, reply_markup = undefined) => {
+    if (api?.editMessageText) {
+      await api.editMessageText({
+        chat_id: chatId,
+        message_id: messageId,
+        text,
+        parse_mode: 'HTML',
+        ...(reply_markup ? { reply_markup } : {}),
+      });
+    } else {
+      await editMarkup(reply_markup);
     }
   };
   const answer = async (text, show_alert = false) => {
@@ -559,21 +627,85 @@ export default async function handleCallbackQuery(query, ctx = {}) {
     return { ok: true, action: 'set_lang', code };
   }
 
-  // --- Stats navigation ---
-  if (data === 'TopOverall') {
-    await editMarkup(buildGetStatsMarkup());
+  // --- Stats navigation (`tools/mod.rs:1644-1810`) ---
+  if (
+    data === 'TopOverall' || data === 'TOPMARKUPGET' || data === 'GETSTATS'
+    || data.startsWith('GetStatsNow ')
+  ) {
+    const counts = await statsCounts(db);
+    const what = data.startsWith('GetStatsNow ')
+      ? (data.slice('GetStatsNow '.length).split('|')[0] || '').trim()
+      : null;
+
+    if (what === null) {
+      const text = trf('overall_stats_panel', lang, [
+        pe('TOP_PODIUM'),
+        pe('USERS_GROUP'), counts.chats,
+        pe('USER'), counts.users,
+        pe('BROADCAST_LIVE'), counts.activeVoice,
+        pe('QUEUE_LIST'), counts.queuedChats,
+        pe('BOT'), 0, counts.assistants,
+        pe('MUSIC_NOTE'), counts.playStats,
+        pe('CLOCK_DURATION'), ctx.uptimeLabel || formatUptime(ctx.uptimeSec ?? 0),
+      ]);
+      await editText(text, buildGetStatsMarkup());
+      await answer();
+      return { ok: true, action: data, stats: counts };
+    }
+
+    let body;
+    if (what === 'Tracks') {
+      const top = await topTracks(db, 10);
+      body = top.length
+        ? top.map((row, i) => trf('hot_line', lang, [i + 1, escapeHtml(row.title), row.plays])).join('\n')
+        : tr('stats_tracks_no_data', lang);
+    } else if (what === 'Chats') {
+      body = trf('stats_chats_body', lang, [
+        counts.chats, counts.activeVoice, counts.queuedChats, counts.blacklistedChats,
+      ]);
+    } else if (what === 'Users') {
+      body = trf('stats_users_body', lang, [
+        counts.users, counts.sudoers, counts.gbanned, counts.blocked,
+      ]);
+    } else if (what === 'Here') {
+      const head = db?.get
+        ? await db.get('SELECT current_track_json, autoplay FROM playback_sessions WHERE chat_id = ?', [chatId])
+        : null;
+      let track = null;
+      try {
+        track = head?.current_track_json ? JSON.parse(head.current_track_json) : null;
+      } catch {
+        track = null;
+      }
+      const queued = db?.get
+        ? await db.get('SELECT COUNT(*) AS c FROM queues WHERE chat_id = ?', [chatId])
+        : null;
+      const playing = track?.title
+        ? `${escapeHtml(String(track.title))} <code>[${escapeHtml(String(track.duration_label ?? ''))}]</code>`
+        : tr('stats_nothing_playing', lang);
+      const playtype = (await getSetting(db, chatId, 'playtype_everyone', '1')) === '1';
+      body = trf('stats_here_body', lang, [
+        chatId, playing, Number(queued?.c ?? 0),
+        head ? tr('yes_word', lang) : tr('no_word', lang),
+        head?.autoplay ? tr('on_word', lang) : tr('off_word', lang),
+        playtype ? tr('everyone_word', lang) : tr('admins_only_word', lang),
+      ]);
+    } else {
+      body = trf('stats_unknown_view', lang, [escapeHtml(String(what))]);
+    }
+    const text = trf('stats_view_title', lang, [pe('CHART_STATS'), escapeHtml(String(what)), body]);
+    await editText(text, buildBackStatsButtons());
     await answer();
-    return { ok: true, action: 'TopOverall' };
+    return { ok: true, action: data, view: what };
   }
   if (data === 'GlobalStats') {
-    await editMarkup(buildStatsButtons(Boolean(ctx.isSudo)));
+    // `tools/mod.rs:1644` — `gstats_11` rendered through `rich_md`.
+    const template = tr('gstats_11', lang);
+    const body = trf('gstats_11', lang, [`@${botUsername}`]);
+    const text = `${pe('CHART_STATS')} <b>${tr('bot_statistics_title', lang)}</b>\n\n${richMd(body)}`;
+    await editText(text, buildStatsButtons(Boolean(ctx.isSudo)));
     await answer();
     return { ok: true, action: 'GlobalStats' };
-  }
-  if (data === 'TOPMARKUPGET' || data.startsWith('GetStatsNow ')) {
-    await editMarkup(buildBackStatsButtons());
-    await answer();
-    return { ok: true, action: data };
   }
   if (data === 'AUTHLIST') {
     await answer('Auth users list');

@@ -465,6 +465,25 @@ and/or `sudo_broadcast_users` lines.
 the same situation as upstream's non-`mtproto` build — so the command answers
 `sudo_assistant_broadcast_unavailable` and sends nothing.
 
+### Stats navigation (`/stats` card, `GlobalStats`, `TopOverall`, `GetStatsNow <view>`)
+
+`GlobalStats` edits the caption to `📊 ʙᴏᴛ sᴛᴀᴛɪsᴛɪᴄs` + `bot_statistics_title` +
+`rich_md(gstats_11)` with the bot's `@username` filled in, and attaches
+`stats_buttons` (the sudo-only host button included for owners).
+
+`TopOverall`, `TOPMARKUPGET` and `GETSTATS` all render `overall_stats_panel`:
+served chats/users (`chats`, `users`), active voice chats (`playback_sessions`
+in `playing`/`paused`), queued chats (distinct `queues.chat_id`), assistants
+`0/{configured} healthy`, play-stat rows (`queues`), and the uptime label —
+with the `TOPMARKUPGET` keyboard.
+
+`GetStatsNow <view>` renders `stats_view_title` with a per-view body and the
+back keyboard: `Tracks` = top ten `hot_line` entries from the recorded
+current tracks (or `stats_tracks_no_data`), `Chats` = `stats_chats_body`,
+`Users` = `stats_users_body`, `Here` = `stats_here_body` (chat id, current
+track with duration, queue length, VC active, autoplay, playtype), and any
+other view = `stats_unknown_view` with the name HTML-escaped.
+
 ### Synced-lyrics panel (`/lyrics`, `/lyricsstatus`, `/lyricsget`, `/lyricson`, `/lyricsoff`, `/lyricslang`)
 
 A bare `/lyrics`, `/lyricsstatus` or `/lyricsget` sends `lyrics_status_panel`
