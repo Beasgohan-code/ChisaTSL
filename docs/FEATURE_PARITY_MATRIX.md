@@ -6,19 +6,22 @@ Every feature from `Beasgohan-code/Multi-MusicBot` (`b12a894`, branch `arena/2a8
 
 Status Legend: **Working** | **Partially working** | **Broken** | **Missing** | **Unverified**
 
-Evidence for every row below comes from `node --test tests/*.test.mjs` (155 tests) on real `node:sqlite`, plus `node scripts/audit_replies.mjs` (502 dispatches, 0 silent). Anything that needs a live bot token, a live voice chat or FFmpeg is labelled **Unverified** — it has never been run against Telegram from this sandbox.
+Evidence for every row below comes from `node --test tests/*.test.mjs` (156 tests) on real `node:sqlite`, plus `node scripts/audit_replies.mjs` (502 dispatches, 0 silent). Anything that needs a live bot token, a live voice chat or FFmpeg is labelled **Unverified** — it has never been run against Telegram from this sandbox.
 
 ## 1. Command surface
 
 | Metric | Legacy (Rust) | ChisaTSL | Evidence |
 | --- | --- | --- | --- |
-| Canonical commands | 252 | **252** | `tgcloud/lib/commands.js`, `tests/command_parity.test.mjs` |
-| Aliases / triggers | 322 | **322** | same |
-| Commands with a wired handler | 252 | **252** | `tgcloud/lib/dispatch.js` → `UNHANDLED_COMMANDS === []` |
+| Canonical commands | 253 | **253** | `tgcloud/lib/commands.js`, `tests/command_parity.test.mjs` |
+| Aliases / triggers | 323 | **323** | same |
+| Commands with a wired handler | 252 | **253** | `tgcloud/lib/dispatch.js` → `UNHANDLED_COMMANDS === []` |
 | Alias catalogue source of truth | `strings/cmds/en.yml` + plugin `match cmd` arms | ported 1:1 | `docs/COMMAND_INVENTORY.md` |
 | Locales (`strings/langs/*.yml`) | 50 | **50** | `tgcloud/data/strings/*` |
-| Premium custom emoji | 150 IDs + 5 Fiona packs | **155** | `tgcloud/lib/premium_emoji.js` |
-| Commands that answer in Telegram | 252 | **252** | `tgcloud/lib/replies.js`, `scripts/audit_replies.mjs` |
+| Premium custom emoji | 150 IDs + 5 Fiona packs | **150** | `tgcloud/lib/premium_emoji.js` |
+| Commands that answer in Telegram | 252 | **253** | `tgcloud/lib/replies.js`, `scripts/audit_replies.mjs` |
+
+The canonical count is upstream's `strings/cmds/en.yml` list plus the two handlers that
+exist only as `match` arms upstream (`disabled` in `tools/mod.rs`, `sh` in `sudo/mod.rs`).
 
 Per-command tables (scope + aliases + handler) live in `docs/COMMAND_INVENTORY.md`.
 

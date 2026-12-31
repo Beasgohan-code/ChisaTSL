@@ -511,6 +511,13 @@ The callbacks are shifted: in a group the caller must be an admin or an
 written, the panel is re-rendered with `editMessageText` and the toast is
 `saved_ok`.
 
+### `/sh <command>` (owner/sudo)
+
+`sudo/mod.rs:784`. Without an argument the answer is `sudo_usage_sh`. A
+Telegram Serverless isolate cannot spawn a subprocess, so a real command is
+refused with the upstream error template (`<code>Error: …</code>`) naming the
+reason — no shell, no timeout path, nothing executed.
+
 ### Sudo chat and user lists
 
 `sudo::format_id_list` renders every list as `✅ <b>{toSmallCaps(title)}</b>`

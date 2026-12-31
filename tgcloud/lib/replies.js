@@ -248,6 +248,10 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
           };
       }
     }
+    case 'sh':
+      // `sudo/mod.rs:784` — the isolate cannot spawn a shell, so the answer is
+      // the upstream `sudo_sh_error` template with the real reason.
+      return { text: trf('sudo_sh_error', lang, [escapeHtml(String(r.detail ?? ''))]) };
     case 'channelplay': {
       // `play::handle_channelplay` — disabled / linked / not-a-chat / no access /
       // save failure, else the `cplay_1` usage text.

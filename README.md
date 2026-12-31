@@ -9,10 +9,10 @@ the persistent Rust voice-chat runtime (`tgcalls` / `ferogram`).
 
 | Metric | Value |
 | --- | --- |
-| Canonical commands / aliases | **252 / 322** (regenerated from the upstream sources) |
-| Commands with a wired handler | **252** (`UNHANDLED_COMMANDS === []`) |
+| Canonical commands / aliases | **253 / 323** (regenerated from the upstream sources) |
+| Commands with a wired handler | **253** (`UNHANDLED_COMMANDS === []`) |
 | SQLite tables | **35** |
-| Automated tests | **155** (`npm test`, no network, no secrets) |
+| Automated tests | **156** (`npm test`, no network, no secrets) |
 | Reply coverage | **502/502** dispatches answered (`node scripts/audit_replies.mjs`) |
 | Verified live on Telegram | **No** — deployment and voice-chat playback need your credentials |
 
@@ -50,13 +50,13 @@ the persistent Rust voice-chat runtime (`tgcalls` / `ferogram`).
 - **`scripts/audit_replies.mjs`** — dispatches every command as sudo and as a plain user
   and reports any silent/erroring command
 - **`tests/`** — `serverless.test.mjs`, `playback_slice.test.mjs`, `music_management.test.mjs`,
-  `command_parity.test.mjs` (all 252 commands × 3 roles + reply coverage),
+  `command_parity.test.mjs` (all 253 commands × 3 roles + reply coverage),
   `callback_ui.test.mjs` (every emitted callback), `docs.test.mjs` (doc/code drift)
 
 ## Run tests
 
 ```bash
-npm test                        # 155 tests, real in-memory node:sqlite
+npm test                        # 156 tests, real in-memory node:sqlite
 node scripts/audit_replies.mjs  # 502 dispatches → answered / silent / errors
 ```
 

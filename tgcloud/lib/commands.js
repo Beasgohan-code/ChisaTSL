@@ -71,7 +71,7 @@ export const COMMAND_ALIASES = Object.freeze({
   'deleteplaylist': 'delplaylist', 'delplaylist': 'delplaylist',
   'delsudo': 'delsudo',
   'demote': 'demote',
-  'disable': 'disable', 'disabled': 'disabled',
+  'disable': 'disable', 'disabled': 'disabled', 'sh': 'sh',
   'disconnect': 'disconnect',
   'aidj': 'dj', 'dj': 'dj',
   'djauto': 'djauto',
@@ -268,6 +268,7 @@ const DOT_PREFIX_ALLOWED = new Set([
 
 /** Commands that only the owner/sudo may run (mirrors SUDO_ONLY_CMDS + sudo plugin). */
 export const SUDO_ONLY_COMMANDS = Object.freeze(new Set([
+  'sh',
   'addsudo', 'delsudo', 'sudolist', 'broadcast', 'gcast', 'blacklistchat',
   'whitelistchat', 'blacklistedchat', 'maintenance', 'logger', 'set_var', 'del_var',
   'get_var', 'update', 'restart', 'rban', 'runban', 'rkick', 'rmute', 'runmute',

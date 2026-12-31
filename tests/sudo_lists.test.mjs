@@ -241,3 +241,20 @@ test('identify, dj and djauto answer from the control-plane state', async () => 
   await run(db, api, '/djauto on');
   assert.match(lastText(sink), /<b>DJ auto<\/b> is now <b>ON<\/b>\./);
 });
+
+test('/sh answers the upstream usage and refuses shell execution', async () => {
+  const db = await makeDb();
+  const sink = [];
+  const api = makeApi(sink);
+
+  const usage = await run(db, api, '/sh');
+  assert.equal(usage.error, 'usage');
+  assert.match(lastText(sink), /Usage: <code>\/sh &lt;command&gt;<\/code>/);
+
+  const refused = await run(db, api, '/sh ls -la');
+  assert.equal(refused.state, 'unavailable');
+  assert.match(lastText(sink), /<code>Error: no subprocess support in the serverless isolate<\/code>/);
+
+  const denied = await run(db, api, '/sh ls', { from: MEMBER });
+  assert.equal(denied.action, 'sudo_only', 'shell stays owner/sudo only');
+});

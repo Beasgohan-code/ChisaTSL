@@ -178,6 +178,25 @@ export async function handleGlobalPolicies(ctx) {
   return { ok: true, action: canonical, user_id: target.userId, applied: true };
 }
 
+/**
+ * `/sh <command>` — `sudo/mod.rs:784`. A Telegram Serverless isolate has no
+ * subprocesses, so the command is acknowledged with the upstream usage string
+ * and then refused with the upstream error template instead of pretending to
+ * run it.
+ */
+export async function handleShell(ctx) {
+  const command = ctx.args.trim();
+  if (!command) {
+    return { ok: false, action: 'sh', error: 'usage', usage_key: 'sudo_usage_sh' };
+  }
+  return {
+    ok: false,
+    action: 'sh',
+    state: 'unavailable',
+    detail: 'no subprocess support in the serverless isolate',
+  };
+}
+
 export async function handleBlockUsers(ctx) {
   if (ctx.canonical === 'blockedusers') {
     return { ok: true, action: 'blockedusers', users: await allUsers(ctx, 'blocked_users') };
@@ -745,6 +764,7 @@ export const SUDO_COMMANDS = Object.freeze({
   ungbanall: handleGlobalPolicies,
   globalactions: handleGlobalPolicies,
   globalstatus: handleGlobalPolicies,
+  sh: handleShell,
   block: handleBlockUsers,
   unblock: handleBlockUsers,
   blockedusers: handleBlockUsers,
