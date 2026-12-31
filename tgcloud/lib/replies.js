@@ -9,6 +9,7 @@
 import { tr, trf, tm } from './i18n.js';
 import { escapeHtml, pe } from './premium_emoji.js';
 import { pbtn } from './panels.js';
+import { toSmallCaps } from './help.js';
 
 const ON_OFF = (value, lang) => (value ? tr('manage_on', lang) : tr('manage_off', lang));
 
@@ -41,8 +42,6 @@ const RUNTIME_COMMANDS = {
   reboot: 'runtime.reboot',
   restart: 'runtime.restart',
   update: 'runtime.update',
-  get_log: 'runtime.logs',
-  usage: 'runtime.usage',
   speedtest: 'runtime.speedtest',
   autoend: 'runtime.autoend',
   assistant: 'runtime.assistant',
@@ -688,6 +687,34 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
       return { text: trf('manage_tagall_note', lang, [escapeHtml(String(r.tag ?? ''))]) };
     case 'maintenance':
       return { text: trf('sudo_toggle_set', lang, ['MAINTENANCE', ON_OFF(r.enabled, lang), '']) };
+    case 'get_log': {
+      // `sudo/mod.rs:975` — CHECK_CIRCLE + small-caps title + escaped tail.
+      if (r.state !== 'lines' || !Array.isArray(r.lines) || !r.lines.length) {
+        return { text: tr('sudo_log_empty', lang) };
+      }
+      const title = tr('sudo_title_bot_logs', lang).toLowerCase();
+      return {
+        text: `${pe('CHECK_CIRCLE')} ${trf('sudo_bot_logs', lang, [
+          toSmallCaps(title),
+          r.lines.length,
+          escapeHtml(r.lines.join('\n')),
+        ])}`,
+      };
+    }
+    case 'usage': {
+      // `sudo_usage_stats` — CPU/RAM/Disk percentages, uptime, VC and assistants.
+      return {
+        text: `${pe('CPU_SERVER')} ${trf('sudo_usage_stats', lang, [
+          r.cpu ?? '0.0',
+          r.ram ?? '0.0',
+          r.disk ?? '0.0',
+          r.uptime ?? '',
+          r.active_vc ?? 0,
+          r.assistants ?? 0,
+          r.assistants_total ?? 0,
+        ])}`,
+      };
+    }
     case 'activevc':
     case 'activevideo':
     case 'ac': {

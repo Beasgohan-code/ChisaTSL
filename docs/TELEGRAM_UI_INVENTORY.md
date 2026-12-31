@@ -369,6 +369,20 @@ runtime supplies `botId`), and only then persists `raid`. `/joinrequest` stays a
 - handlers that already send (e.g. `ping`, `stats`, `/settings`, moderation `say()`)
   are left untouched — the renderer only fires when a handler stayed silent.
 
+### `/usage` and `/logs`
+
+`/usage` answers `🖥️ sudo_usage_stats`: CPU/RAM from `node:os` (load average per
+CPU, used memory), disk from `statfs` when the runtime exposes it, the uptime
+label, the active call count from `playback_sessions` and the assistant count
+from `assistant_assignments` / `runtime_registry`.
+
+`/logs`, `/log`, `/get_log`, `/logs` render `utils::logbuf::recent(n)` — `n` from
+the argument, clamped to the 100-line buffer — through
+`✅ sudo_bot_logs` (`to_small_caps("bot logs")`, line count, escaped `<pre>`
+body). An empty buffer answers `sudo_log_empty`, exactly like upstream. The
+buffer is per isolate instance (`logLine()`), so it starts empty after a cold
+start.
+
 ### Active calls (`/activevc`, `/activevideo`, `/ac`)
 
 `admins/mod.rs:460` keeps live calls in the voice manager; the control plane

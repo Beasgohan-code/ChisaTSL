@@ -360,6 +360,102 @@ export async function handleBroadcast(ctx) {
   };
 }
 
+/** `format_uptime` — the compact `2d 4h 12m` label used by `/start` and `/usage`. */
+export function formatUptime(totalSeconds) {
+  const seconds = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+  const units = [['d', 86400], ['h', 3600], ['m', 60], ['s', 1]];
+  const parts = [];
+  let rest = seconds;
+  for (const [suffix, size] of units) {
+    const value = Math.floor(rest / size);
+    if (value) {
+      parts.push(`${value}${suffix}`);
+      rest -= value * size;
+    }
+  }
+  return parts.join(' ') || '0m';
+}
+
+/** A small in-isolate ring buffer for `/logs`; a fresh isolate starts empty. */
+const LOG_BUFFER = [];
+const LOG_CAPACITY = 100;
+
+/** Record one log line (used by the dispatcher and jobs). */
+export function logLine(line) {
+  if (!line) return;
+  LOG_BUFFER.push(String(line));
+  if (LOG_BUFFER.length > LOG_CAPACITY) LOG_BUFFER.splice(0, LOG_BUFFER.length - LOG_CAPACITY);
+}
+
+/** `utils::logbuf::recent(n)` — the last `n` lines, oldest first. */
+export function recentLogLines(count) {
+  const n = Number.isFinite(Number(count)) ? Number(count) : 50;
+  const clamped = Math.min(Math.max(1, Math.floor(n)), LOG_CAPACITY);
+  return LOG_BUFFER.slice(-clamped);
+}
+
+/**
+ * `/logs`, `/log`, `/get_log(s)` — `sudo/mod.rs:975`. The isolate only has the
+ * lines recorded during this instance, so an untouched buffer answers
+ * `sudo_log_empty` exactly like upstream.
+ */
+export async function handleLogs(ctx) {
+  const requested = Number.parseInt(String(ctx.args ?? '').trim(), 10);
+  const lines = recentLogLines(Number.isFinite(requested) ? requested : 50);
+  if (!lines.length) return { ok: true, action: 'get_log', state: 'empty' };
+  return { ok: true, action: 'get_log', state: 'lines', lines, count: lines.length };
+}
+
+/**
+ * `/usage` — `sudo_usage_stats` (`sudo/mod.rs:1003`). Host metrics come from
+ * `node:os`; the voice/assistant columns come from the control-plane tables.
+ */
+export async function handleUsage(ctx) {
+  const os = await import('node:os');
+  const cpus = os.cpus()?.length || 1;
+  const load = os.loadavg?.()[0] ?? 0;
+  const loadPercent = Math.min(100, Math.max(0, (load / cpus) * 100));
+  const totalMem = os.totalmem?.() ?? 0;
+  const freeMem = os.freemem?.() ?? 0;
+  const ramPercent = totalMem ? Math.min(100, Math.max(0, ((totalMem - freeMem) / totalMem) * 100)) : 0;
+
+  let diskPercent = 0;
+  try {
+    const fs = await import('node:fs');
+    const stats = fs.statfsSync?.('/');
+    if (stats && Number(stats.blocks) > 0) {
+      diskPercent = ((Number(stats.blocks) - Number(stats.bfree)) / Number(stats.blocks)) * 100;
+    }
+  } catch {
+    /* no statfs in this runtime — keep the honest zero */
+  }
+
+  const activeVoice = ctx.db?.get
+    ? await ctx.db.get(
+      "SELECT COUNT(*) AS total FROM playback_sessions WHERE status IN ('playing','paused','buffering')",
+    )
+    : null;
+  const registry = ctx.db?.all
+    ? await ctx.db.all("SELECT status FROM runtime_registry")
+    : [];
+  const workersHealthy = registry.filter((row) => row.status === 'healthy').length;
+  const assistants = ctx.db?.get
+    ? await ctx.db.get('SELECT COUNT(DISTINCT assistant_index) AS total FROM assistant_assignments')
+    : null;
+
+  return {
+    ok: true,
+    action: 'usage',
+    cpu: loadPercent.toFixed(1),
+    ram: ramPercent.toFixed(1),
+    disk: diskPercent.toFixed(1),
+    uptime: ctx.uptimeLabel || formatUptime(ctx.uptimeSec ?? 0),
+    active_vc: Number(activeVoice?.total ?? 0),
+    assistants: Number(assistants?.total ?? 0),
+    assistants_total: registry.length || workersHealthy,
+  };
+}
+
 /**
  * `config::github_release_repo` — accepts `owner/repo` or a public
  * `https://github.com/owner/repo` URL, never credentials, ports, queries or
@@ -480,8 +576,6 @@ export async function handleRuntimeAdmin(ctx) {
   const map = {
     reboot: 'runtime.reboot',
     restart: 'runtime.restart',
-    get_log: 'runtime.logs',
-    usage: 'runtime.usage',
     speedtest: 'runtime.speedtest',
     assistant: 'runtime.assistant',
     assistants: 'runtime.assistants',
@@ -557,6 +651,10 @@ export const SUDO_COMMANDS = Object.freeze({
   usage: handleRuntimeAdmin,
   speedtest: handleRuntimeAdmin,
   autoend: handleAutoend,
+  get_log: handleLogs,
+  log: handleLogs,
+  logs: handleLogs,
+  usage: handleUsage,
   assistant: handleRuntimeAdmin,
   assistants: handleRuntimeAdmin,
   assistantcheck: handleRuntimeAdmin,

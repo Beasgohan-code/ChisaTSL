@@ -142,3 +142,50 @@ test('the active-call family stays owner/sudo only', async () => {
   }, { api, db, botUsername: 'ChisaBot' });
   assert.equal(result.action, 'sudo_only');
 });
+
+test('/usage reports host metrics plus the control-plane counters', async () => {
+  const db = await makeDb();
+  const sink = [];
+  const api = makeApi(sink);
+  await addSession(db, { chatId: -6001, title: 'Live one' });
+  await db.run(
+    'INSERT INTO runtime_registry (worker_id, endpoint_url, active_sessions, status, last_heartbeat_at) VALUES (?, ?, ?, ?, ?)',
+    ['w1', null, 1, 'healthy', Date.now()],
+  );
+
+  const result = await run(db, api, '/usage');
+  assert.equal(result.action, 'usage');
+  assert.equal(result.active_vc, 1);
+  const text = sink.at(-1).text;
+  assert.match(text, /<b>USAGE<\/b>/);
+  assert.match(text, /CPU: <code>\d+\.\d%<\/code>/);
+  assert.match(text, /RAM: <code>\d+\.\d%<\/code>/);
+  assert.match(text, /Disk: <code>\d+\.\d%<\/code>/);
+  assert.match(text, /Active VC: <code>1<\/code>/);
+  assert.match(text, /Uptime: <code>[^<]*<\/code>/);
+});
+
+test('/logs answers sudo_log_empty, then renders the escaped tail with a small-caps title', async () => {
+  const { logLine, recentLogLines } = await import('../tgcloud/lib/cmd_sudo.js');
+  const db = await makeDb();
+  const sink = [];
+  const api = makeApi(sink);
+
+  // A fresh isolate has captured nothing yet.
+  assert.deepEqual(recentLogLines(10), []);
+  const empty = await run(db, api, '/logs');
+  assert.equal(empty.state, 'empty');
+  assert.match(sink.at(-1).text, /log buffer is empty/);
+
+  logLine('boot: worker registered');
+  logLine('play: queued <Song>');
+  logLine('guarded: 1000 lines');
+  const result = await run(db, api, '/get_log 2');
+  assert.equal(result.state, 'lines');
+  assert.equal(result.count, 2);
+  const text = sink.at(-1).text;
+  assert.match(text, /<b>ʙᴏᴛ ʟᴏɢs<\/b> \(last 2 lines\)/);
+  assert.match(text, /guarded: 1000 lines/);
+  assert.doesNotMatch(text, /boot: worker registered/, 'the tail respects the requested count');
+  assert.match(text, /play: queued &lt;Song&gt;/, 'log bodies are escaped');
+});
