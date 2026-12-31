@@ -41,13 +41,27 @@ function userMentionHtml(user) {
   return `<a href="tg://user?id=${user?.id ?? 0}">${escapeHtml(name)}</a>`;
 }
 
-/** `fill_named` — replace `{key}` slots once, never recursively. */
+/**
+ * `saved_filters::fill_named` — one left-to-right scan: a substituted value is
+ * never re-scanned for placeholders (so a first name of `{chatid}` stays
+ * literal), and an unknown `{name}` or an unterminated `{` is copied through.
+ */
 function fillNamed(template, pairs) {
-  let out = String(template ?? '');
-  for (const [key, value] of pairs) {
-    out = out.replaceAll(`{${key}}`, value);
+  const lookup = new Map(pairs);
+  let out = '';
+  let rest = String(template ?? '');
+  while (true) {
+    const open = rest.indexOf('{');
+    if (open < 0) break;
+    out += rest.slice(0, open);
+    rest = rest.slice(open);
+    const close = rest.indexOf('}');
+    if (close < 0) break;
+    const name = rest.slice(1, close);
+    out += lookup.has(name) ? lookup.get(name) : rest.slice(0, close + 1);
+    rest = rest.slice(close + 1);
   }
-  return out;
+  return out + rest;
 }
 
 /**

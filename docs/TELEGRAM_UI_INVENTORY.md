@@ -240,7 +240,11 @@ and `handle_my_chat_member` (`:1560`); `handlers/chat_join_request.js` ports
   `{count}`, `{botuser}` — every value HTML-escaped, `{mention}` kept as a live
   `tg://user?id=` link, `{count}` fetched from `getChatMemberCount` only when the
   template uses it. `welcome_default` / `goodbye_default` (`this_group` for an
-  untitled chat) are the fallbacks; output is `truncate_html(text, 4096)`.
+  untitled chat) are the fallbacks; output is `truncate_html(text, 4096)`, which
+  also applies the upstream `<blockquote>` wrapper. `fill_named` is a single
+  left-to-right scan (`utils/saved_filters.rs:44`): a substituted value is never
+  re-scanned, so a member whose first name is `{chatid}` cannot inject a slot,
+  and an unknown `{name}` or unterminated `{` is copied through untouched.
 - **Settings keys** are the upstream ones: `welcome_on`, `welcome_text`,
   `cleanwelcome`, `welcomemute`, `goodbye_on`, `goodbye_text`, `cleangoodbye`,
   `raid`, `joinrequest`, with `last_welcome_msg` / `last_goodbye_msg` tracking the
