@@ -298,6 +298,53 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
         ])}${Array.isArray(r.djs) && r.djs.length ? `\n${listText(r.djs, (dj) => `• <code>${dj.user_id}</code>`, '')}` : `\n${tr('manage_none', lang)}`}`,
       };
     case 'lyrics':
+    case 'lyrics_text': {
+      // `tools/mod.rs:602` — bare `/lyrics` is the synced-lyrics status panel.
+      if (r.state !== 'status') return { text: tr('lyrics_2', lang) };
+      const body = trf('lyrics_status_panel', lang, [
+        pe('MUSIC_NOTE'),
+        r.enabled ? tr('enabled_caps', lang) : tr('disabled_caps', lang),
+        escapeHtml(String(r.lang ?? 'auto')),
+      ]);
+      return {
+        text: body,
+        markup: {
+          inline_keyboard: [
+            [
+              pbtn(tr(r.enabled ? 'lyrics_on_btn' : 'lyrics_turn_on_btn', lang), 'lyrics|on', 'success', 'CHECK_CIRCLE'),
+              pbtn(tr(r.enabled ? 'lyrics_turn_off_btn' : 'lyrics_off_btn', lang), 'lyrics|off', 'danger', 'BAN_BLOCK'),
+            ],
+            [pbtn(tr('CLOSE_BUTTON', lang), 'close', 'danger', 'CLOSE')],
+          ],
+        },
+      };
+    }
+    case 'lyrics_on':
+    case 'lyrics_off':
+      return {
+        text: trf('lyrics_toggled', lang, [
+          pe(r.enabled ? 'CHECK_CIRCLE' : 'BAN_BLOCK'),
+          tr(r.enabled ? 'enabled_word' : 'disabled_word', lang),
+        ]),
+      };
+    case 'lyrics_lang': {
+      if (r.state === 'set') {
+        return { text: trf('lyrics_lang_set', lang, [pe('CHECK_CIRCLE'), escapeHtml(String(r.lang ?? ''))]) };
+      }
+      return {
+        text: trf('lyrics_lang_panel', lang, [pe('MUSIC_NOTE'), escapeHtml(String(r.lang ?? 'auto'))]),
+        markup: {
+          inline_keyboard: [
+            [
+              pbtn(tr('lyrics_lang_auto_btn', lang), 'lyricslang|auto', 'success', null),
+              pbtn(tr('lyrics_lang_hindi_btn', lang), 'lyricslang|hindi', 'success', null),
+              pbtn(tr('lyrics_lang_english_btn', lang), 'lyricslang|english', 'success', null),
+            ],
+            [pbtn(tr('CLOSE_BUTTON', lang), 'close', 'danger', 'CLOSE')],
+          ],
+        },
+      };
+    }
     case 'song':
       return { text: tr('lyrics_2', lang) };
     case 'radio':

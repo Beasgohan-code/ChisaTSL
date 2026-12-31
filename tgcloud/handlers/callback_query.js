@@ -318,6 +318,53 @@ export default async function handleCallbackQuery(query, ctx = {}) {
     await answer();
     return { ok: true, action: 'settingsback_helper' };
   }
+  if (data === 'lyrics|on' || data === 'lyrics|off' || data.startsWith('lyricslang|')) {
+    // `tools/mod.rs:1425` — playback control gate, then edit the same panel.
+    if (!isPrivate && !(await canModerate())) {
+      const auth = db?.get
+        ? await db.get('SELECT value FROM chat_settings WHERE chat_id = ? AND key = ?', [
+          chatId, `auth_user:${query.from?.id}`,
+        ])
+        : null;
+      if (!auth) {
+        await answer(tr('admin_only', lang), true);
+        return { ok: false, action: 'lyrics', error: 'admin_only' };
+      }
+    }
+    if (data.startsWith('lyricslang|')) {
+      const code = data.slice('lyricslang|'.length);
+      if (['auto', 'hindi', 'english'].includes(code)) {
+        await setChatSetting(db, chatId, 'vc_lyrics_lang', code);
+      }
+    } else {
+      await setChatSetting(db, chatId, 'vc_lyrics', data === 'lyrics|on' ? 'true' : 'false');
+    }
+    const onRow = await getSetting(db, chatId, 'vc_lyrics', null);
+    const enabled = onRow ? ['1', 'true', 'on', 'yes'].includes(String(onRow)) : false;
+    const lyricsLang = (await getSetting(db, chatId, 'vc_lyrics_lang', 'auto')) || 'auto';
+    const text = trf('lyrics_status_panel', lang, [
+      pe('MUSIC_NOTE'),
+      enabled ? tr('enabled_caps', lang) : tr('disabled_caps', lang),
+      escapeHtml(String(lyricsLang)),
+    ]);
+    const reply_markup = {
+      inline_keyboard: [
+        [
+          pbtn(tr(enabled ? 'lyrics_on_btn' : 'lyrics_turn_on_btn', lang), 'lyrics|on', 'success', 'CHECK_CIRCLE'),
+          pbtn(tr(enabled ? 'lyrics_turn_off_btn' : 'lyrics_off_btn', lang), 'lyrics|off', 'danger', 'BAN_BLOCK'),
+        ],
+        [pbtn(tr('CLOSE_BUTTON', lang), 'close', 'danger', 'CLOSE')],
+      ],
+    };
+    if (api?.editMessageText) {
+      await api.editMessageText({ chat_id: chatId, message_id: messageId, text, parse_mode: 'HTML', reply_markup });
+    } else {
+      await editMarkup(reply_markup);
+    }
+    await answer(tr('saved_ok', lang));
+    return { ok: true, action: 'lyrics', enabled, lang: lyricsLang };
+  }
+
   if (data === 'close' || data === 'player:close') {
     if (api?.deleteMessage) {
       await api.deleteMessage({ chat_id: chatId, message_id: messageId });

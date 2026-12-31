@@ -6,7 +6,7 @@ Every feature from `Beasgohan-code/Multi-MusicBot` (`b12a894`, branch `arena/2a8
 
 Status Legend: **Working** | **Partially working** | **Broken** | **Missing** | **Unverified**
 
-Evidence for every row below comes from `node --test tests/*.test.mjs` (145 tests) on real `node:sqlite`, plus `node scripts/audit_replies.mjs` (502 dispatches, 0 silent). Anything that needs a live bot token, a live voice chat or FFmpeg is labelled **Unverified** — it has never been run against Telegram from this sandbox.
+Evidence for every row below comes from `node --test tests/*.test.mjs` (150 tests) on real `node:sqlite`, plus `node scripts/audit_replies.mjs` (502 dispatches, 0 silent). Anything that needs a live bot token, a live voice chat or FFmpeg is labelled **Unverified** — it has never been run against Telegram from this sandbox.
 
 ## 1. Command surface
 
@@ -27,6 +27,7 @@ Per-command tables (scope + aliases + handler) live in `docs/COMMAND_INVENTORY.m
 | Domain | Feature | Legacy Source | Status | Serverless Target |
 | --- | --- | --- | --- | --- |
 | Core Bot | `/start`, `/help`, `/ping`, `/stats` captioned cards (video → image → text) | `src/plugins/tools/mod.rs`, `src/utils/rich_msg.rs` | **Working** (`lib/media.js` sends by URL then by cached `file_id`; `/ping` measures the real delivery round trip) | `handlers/message.js` + `lib/media.js` + `lib/config.js` + `media_cache` |
+| Music | Synced-lyrics panel: status card, on/off keyboard, language keyboard, `vc_lyrics`/`vc_lyrics_lang`, `lyrics|on`/`lyrics|off`/`lyricslang|*` callbacks | `src/plugins/tools/mod.rs:602-690, 1010-1044, 1425-1445` | **Working** (`lyrics_status_panel`, `lyrics_lang_panel`, `saved_ok` toast, playback-control gate) | `lib/cmd_music.js` + `lib/replies.js` + `handlers/callback_query.js` |
 | Sudo tools | `format_id_list` lists (`/blacklistedchat`, `/authorized`, `/blockedusers`), `/blacklistchat` + `leaveChat`, `/whitelistchat`, `/authorize`, `/block` | `src/plugins/sudo/mod.rs:82-120, 660-880` | **Working** (sorted/deduped id lines, `sudo_more` past 100, upstream usage/empty strings) | `lib/cmd_sudo.js` + `lib/replies.js` |
 | Chat settings | `/disable`, `/enable`, `/disabled`, `/blacklistmode`, `/blstickermode`, `/reports` status, `/botperms`, `/channelplay` | `src/plugins/tools/mod.rs:871`, `src/plugins/manage/mod.rs:596, 1697, 2398, 2490`, `src/plugins/play/mod.rs:575` | **Working** (`disable_*`, `manage_mode_*`, membership `<pre>` JSON, `channelplay_*`/`cplay_7`) | `lib/cmd_settings.js` + `lib/cmd_core.js` + `lib/cmd_music.js` |
 | Core Bot | `/help` 25-category (9 music + 16 modules) 4-column grid, 6 rows/page | `src/plugins/tools/mod.rs` | **Working** | `lib/help.js` + `handlers/callback_query.js` |

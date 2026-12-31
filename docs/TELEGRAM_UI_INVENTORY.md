@@ -465,6 +465,33 @@ and/or `sudo_broadcast_users` lines.
 the same situation as upstream's non-`mtproto` build — so the command answers
 `sudo_assistant_broadcast_unavailable` and sends nothing.
 
+### Synced-lyrics panel (`/lyrics`, `/lyricsstatus`, `/lyricsget`, `/lyricson`, `/lyricsoff`, `/lyricslang`)
+
+A bare `/lyrics`, `/lyricsstatus` or `/lyricsget` sends `lyrics_status_panel`
+(`🎵 sʏɴᴄᴇᴅ ʟʏʀɪᴄs`, `sᴛᴀᴛᴜs` = `ENABLED`/`DISABLED` from `vc_lyrics`,
+`ʟᴀɴɢᴜᴀɢᴇ` from `vc_lyrics_lang`, default `auto`) with the
+`lyrics_status_keyboard`: `lyrics|on` / `lyrics|off` (labels flip between
+`ᴏɴ`/`ᴛᴜʀɴ ᴏɴ` and `ᴏғғ`/`ᴛᴜʀɴ ᴏғғ`) plus a `close` button. A query
+(`/lyrics <song>`) is handed to the persistent runtime as a `runtime.lyrics`
+job and acknowledged with `lyrics_2`.
+
+`/lyricson`, `/lyricsenable`, `/lyricsoff` and `/lyricsdisable` require
+playback control (owner/sudo, chat admin or an `auth_user:<id>` entry) and
+answer `lyrics_admin_only` otherwise; a success is `lyrics_toggled` with
+`enabled_word`/`disabled_word`. They write `vc_lyrics` as `true`/`false`.
+
+`/lyricslang` and `/lyricslanguage` with no argument send `lyrics_lang_panel`
+plus the three-button keyboard (`lyricslang|auto`, `lyricslang|hindi`,
+`lyricslang|english`, `close`); `auto|hindi|english|hi|en` is saved to
+`vc_lyrics_lang` (`hi`/`en` normalise) and answers `lyrics_lang_set`, a bad
+value answers `lyrics_lang_usage`, and non-controllers get
+`lyrics_lang_admin_only`.
+
+The callbacks are shifted: in a group the caller must be an admin or an
+`auth_user:<id>`, otherwise the alert is `admin_only`; then the setting is
+written, the panel is re-rendered with `editMessageText` and the toast is
+`saved_ok`.
+
 ### Sudo chat and user lists
 
 `sudo::format_id_list` renders every list as `✅ <b>{toSmallCaps(title)}</b>`

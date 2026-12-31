@@ -9,6 +9,7 @@
 
 import { usage } from './cmd_helpers.js';
 import { tr, trf } from './i18n.js';
+import { pbtn } from './panels.js';
 import { addDj, removeDj, listDjs, setDjMode, isDjModeEnabled } from './dj.js';
 import {
   addToPlaylist, clearPlaylist, getPlaylist, parsePlaylistDeleteArg, removeFromPlaylist,
@@ -379,41 +380,114 @@ export async function handleSong(ctx) {
   return { ok: true, action: 'song', query: ctx.args.trim(), job_id: job.job_id };
 }
 
-export async function handleLyrics(ctx) {
-  if (!ctx.args.trim()) return usage('lyrics', 'lyrics <song name>');
-  const job = await ctx.enqueueJob('runtime.lyrics', { query: ctx.args.trim() });
-  return { ok: true, action: 'lyrics', query: ctx.args.trim(), job_id: job.job_id };
+/** `tools/mod.rs:1010` — synced-lyrics status text (`lyrics_status_panel`). */
+async function lyricsStatus(ctx) {
+  const row = ctx.db?.get
+    ? await ctx.db.get("SELECT value FROM chat_settings WHERE chat_id = ? AND key = 'vc_lyrics'", [ctx.chatId])
+    : null;
+  const langRow = ctx.db?.get
+    ? await ctx.db.get("SELECT value FROM chat_settings WHERE chat_id = ? AND key = 'vc_lyrics_lang'", [ctx.chatId])
+    : null;
+  const enabled = row ? ['1', 'true', 'on', 'yes'].includes(String(row.value)) : false;
+  return { enabled, lang: String(langRow?.value ?? 'auto') };
 }
 
+/** `lyrics_status_keyboard` — on/off pair plus close. */
+function lyricsKeyboard(lang, enabled) {
+  return [
+    [
+      pbtn(
+        tr(enabled ? 'lyrics_on_btn' : 'lyrics_turn_on_btn', lang),
+        'lyrics|on',
+        'success',
+        'CHECK_CIRCLE',
+      ),
+      pbtn(
+        tr(enabled ? 'lyrics_turn_off_btn' : 'lyrics_off_btn', lang),
+        'lyrics|off',
+        'danger',
+        'BAN_BLOCK',
+      ),
+    ],
+    [pbtn(tr('CLOSE_BUTTON', lang), 'close', 'danger', 'CLOSE')],
+  ];
+}
+
+/** `lyricslang` panel — three language choices plus close. */
+function lyricsLangKeyboard(lang) {
+  return [
+    [
+      pbtn(tr('lyrics_lang_auto_btn', lang), 'lyricslang|auto', 'success', null),
+      pbtn(tr('lyrics_lang_hindi_btn', lang), 'lyricslang|hindi', 'success', null),
+      pbtn(tr('lyrics_lang_english_btn', lang), 'lyricslang|english', 'success', null),
+    ],
+    [pbtn(tr('CLOSE_BUTTON', lang), 'close', 'danger', 'CLOSE')],
+  ];
+}
+
+/** `state.can_control_playback` — owner/sudo, per-chat auth user, or admin. */
+async function canControlPlayback(ctx) {
+  if (ctx.isAdmin || ctx.isSudo) return true;
+  const row = ctx.db?.get
+    ? await ctx.db.get('SELECT value FROM chat_settings WHERE chat_id = ? AND key = ?', [
+      ctx.chatId, `auth_user:${ctx.userId}`,
+    ])
+    : null;
+  return Boolean(row);
+}
+
+/**
+ * `/lyrics`, `/lyricsstatus`, `/lyricsfind`, `/lyricsget` — bare opens the
+ * synced-lyrics status panel; a query is resolved by the persistent runtime.
+ */
+export async function handleLyrics(ctx) {
+  const query = ctx.args.trim();
+  if (!query) {
+    const status = await lyricsStatus(ctx);
+    return { ok: true, action: 'lyrics', state: 'status', ...status };
+  }
+  const job = await ctx.enqueueJob('runtime.lyrics', { query });
+  return { ok: true, action: 'lyrics', state: 'search', query, job_id: job.job_id };
+}
+
+/**
+ * `/lyricson`, `/lyricsoff`, `/lyricslang` — `tools/mod.rs:630-690`.
+ * Playback control is admin/auth-only; the stored keys are `vc_lyrics` and
+ * `vc_lyrics_lang`.
+ */
 export async function handleLyricsSettings(ctx) {
-  const key = {
-    lyrics_on: 'lyrics_enabled',
-    lyrics_off: 'lyrics_enabled',
-    lyrics_lang: 'lyrics_lang',
-    lyrics_text: 'lyrics_text',
-  }[ctx.canonical];
+  const lang = ctx.lang || 'en';
   if (ctx.canonical === 'lyrics_on' || ctx.canonical === 'lyrics_off') {
+    if (!(await canControlPlayback(ctx))) {
+      return { ok: false, action: ctx.canonical, text: tr('lyrics_admin_only', lang) };
+    }
     const enabled = ctx.canonical === 'lyrics_on';
     await ctx.db?.run?.(
-      `INSERT INTO chat_settings (chat_id, key, value, updated_at) VALUES (?, ?, ?, ?)
+      `INSERT INTO chat_settings (chat_id, key, value, updated_at) VALUES (?, 'vc_lyrics', ?, ?)
        ON CONFLICT(chat_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-      [ctx.chatId, key, enabled ? '1' : '0', Date.now()],
+      [ctx.chatId, enabled ? 'true' : 'false', Date.now()],
     );
-    return { ok: true, action: ctx.canonical, enabled };
+    return { ok: true, action: ctx.canonical, state: 'toggled', enabled };
   }
-  if (ctx.canonical === 'lyrics_lang') {
-    const lang = ctx.args.trim() || 'en';
-    await ctx.db?.run?.(
-      `INSERT INTO chat_settings (chat_id, key, value, updated_at) VALUES (?, ?, ?, ?)
-       ON CONFLICT(chat_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-      [ctx.chatId, key, lang, Date.now()],
-    );
-    return { ok: true, action: 'lyrics_lang', lang };
+
+  const arg = ctx.args.trim().toLowerCase();
+  if (!arg) {
+    const status = await lyricsStatus(ctx);
+    return { ok: true, action: 'lyrics_lang', state: 'panel', lang: status.lang };
   }
-  const row = ctx.db?.get
-    ? await ctx.db.get('SELECT value FROM chat_settings WHERE chat_id = ? AND key = ?', [ctx.chatId, 'lyrics_text'])
-    : null;
-  return { ok: true, action: 'lyrics_text', value: row?.value ?? null };
+  if (!['auto', 'hindi', 'english', 'hi', 'en'].includes(arg)) {
+    return { ok: false, action: 'lyrics_lang', text: tr('lyrics_lang_usage', lang) };
+  }
+  if (!(await canControlPlayback(ctx))) {
+    return { ok: false, action: 'lyrics_lang', text: tr('lyrics_lang_admin_only', lang) };
+  }
+  const value = arg === 'hi' ? 'hindi' : arg === 'en' ? 'english' : arg;
+  await ctx.db?.run?.(
+    `INSERT INTO chat_settings (chat_id, key, value, updated_at) VALUES (?, 'vc_lyrics_lang', ?, ?)
+     ON CONFLICT(chat_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+    [ctx.chatId, value, Date.now()],
+  );
+  return { ok: true, action: 'lyrics_lang', state: 'set', lang: value };
 }
 
 export async function handleMusicTools(ctx) {
@@ -494,7 +568,7 @@ export const MUSIC_COMMANDS = Object.freeze({
   lyrics_on: handleLyricsSettings,
   lyrics_off: handleLyricsSettings,
   lyrics_lang: handleLyricsSettings,
-  lyrics_text: handleLyricsSettings,
+  lyrics_text: handleLyrics,
   hot: handleMusicTools,
   identify: handleMusicTools,
   persona: handleMusicTools,
