@@ -609,6 +609,24 @@ Telegram Serverless isolate cannot spawn a subprocess, so a real command is
 refused with the upstream error template (`<code>Error: …</code>`) naming the
 reason — no shell, no timeout path, nothing executed.
 
+### Owner tier (`OWNER_ID`)
+
+`sudo/mod.rs:26` keeps nine commands owner-only (`OWNER_ONLY`): `addsudo`,
+`delsudo`, `sh`, `restart`, `broadcast`/`gcast`, and `gitpull`/`up`/`update`.
+The canonical set is `OWNER_ONLY_COMMANDS` in `lib/commands.js` —
+`addsudo`, `delsudo`, `sh`, `restart`, `broadcast`, `update` (the other three are
+aliases).
+
+`OWNER_ID` (`config/mod.rs:241`, comma/space separated ids) resolves through
+`sudo_vars` → `process.env` (`lib/config.js::ownerIds`, parsed by
+`parseIdList`). A configured owner needs no `sudo_users` row — ownership
+implies sudo. A sudoer who is *not* an owner, running one of those commands,
+gets `owner_only` (`🚫 This command is for the owner only.`) and no handler run;
+every other sudo command stays reachable for them.
+
+When `OWNER_ID` is unset the tier is inert and the sudo list is the owner set,
+so an existing single-operator deployment does not lock itself out.
+
 ### Sudo chat and user lists
 
 `sudo::format_id_list` renders every list as `✅ <b>{toSmallCaps(title)}</b>`

@@ -1,4 +1,4 @@
-import { parseCommand } from '../lib/commands.js';
+import { parseCommand, OWNER_ONLY_COMMANDS } from '../lib/commands.js';
 import {
   buildStartKeyboard,
   buildGroupStartPanel,
@@ -22,7 +22,7 @@ import { enforceMessage } from '../lib/enforcement.js';
 import { renderReply } from '../lib/replies.js';
 import { renderEmoji } from '../lib/premium_emoji.js';
 import { sendStartMedia, sendHelpMedia, sendCaptionMedia } from '../lib/media.js';
-import { configWithDefault } from '../lib/config.js';
+import { configWithDefault, ownerIds } from '../lib/config.js';
 
 const ADMIN_STATUSES = new Set(['creator', 'administrator']);
 
@@ -161,7 +161,11 @@ export default async function handleMessage(message, ctx = {}) {
   const lang = langRow?.value || ctx.lang || 'en';
   await preloadLanguage(lang);
 
-  const isSudo = await isSudoUser(db, userId);
+  // `config.owner_ids` (OWNER_ID) is the owner tier; with no list configured the
+  // sudo set is the owner set, which is how this deployment has always run.
+  const owners = await ownerIds(db);
+  const isOwner = owners.includes(Number(userId));
+  const isSudo = isOwner || (await isSudoUser(db, userId));
   const isAdmin = isSudo || (await resolveIsAdmin(api, message, userId));
 
   // Enforcement mirrors src/plugins/global_actions.rs::enforce_message.
@@ -193,6 +197,7 @@ export default async function handleMessage(message, ctx = {}) {
       command_disabled: tr('disabled_command', lang),
       ignored_maintenance: tr('maintenance_mode', lang),
       sudo_only: tr('sudo_only', lang),
+      owner_only: tr('owner_only', lang),
       admin_only: tr('admin_only', lang),
       disable_admin_only: tr('disable_admin_only', lang),
     }[action];
@@ -419,6 +424,10 @@ export default async function handleMessage(message, ctx = {}) {
   const scope = scopeFor(parsed.canonical);
   if (scope === 'sudo' && !isSudo) {
     return deny('sudo_only');
+  }
+  // `sudo::OWNER_ONLY` — a sudoer who is not a configured owner.
+  if (scope === 'sudo' && owners.length > 0 && !isOwner && OWNER_ONLY_COMMANDS.has(parsed.canonical)) {
+    return deny('owner_only');
   }
   if (scope === 'admin' && !isAdmin && isGroupChat(message)) {
     // `/disable` and `/enable` have their own upstream refusal string.

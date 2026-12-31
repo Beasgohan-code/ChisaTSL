@@ -60,6 +60,34 @@ export function isOff(value) {
   return ['off', 'no', 'false', '0', 'disable'].includes(String(value ?? '').trim().toLowerCase());
 }
 
+/**
+ * `config::parse_u64_list` — comma/space separated positive ids, deduplicated
+ * and order-preserving. Anything else in the list is dropped silently.
+ */
+export function parseIdList(raw) {
+  if (raw === undefined || raw === null) return [];
+  const seen = new Set();
+  const ids = [];
+  for (const token of String(raw).split(/[\s,]+/)) {
+    if (!/^\d{1,20}$/.test(token)) continue;
+    const id = Number(token);
+    if (!Number.isSafeInteger(id) || id <= 0 || seen.has(id)) continue;
+    seen.add(id);
+    ids.push(id);
+  }
+  return ids;
+}
+
+/**
+ * Configured bot owners (`OWNER_ID`, `src/config/mod.rs:241`). Upstream refuses
+ * owner-only commands when the list is empty; a self-hosted Serverless deploy
+ * with no `OWNER_ID` keeps working because the sudo list then *is* the owner
+ * set (the same assumption `assistant_controls.js` documents).
+ */
+export async function ownerIds(db) {
+  return parseIdList(await configValue(db, 'OWNER_ID'));
+}
+
 /** Media source for a card, honouring `START_VIDEO_URL=off`. */
 export async function mediaSource(db, kind) {
   const video = kind === 'start_video' || kind === 'help_video';

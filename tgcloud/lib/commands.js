@@ -266,6 +266,15 @@ const DOT_PREFIX_ALLOWED = new Set([
   'filter', 'filters', 'note', 'notes', 'get', 'clear', 'delfilter', 'unfilter',
 ]);
 
+/**
+ * `sudo::OWNER_ONLY` (`src/plugins/sudo/mod.rs:26`) — sudoers may run them, but
+ * only configured owners may: adding/removing sudoers, shell, restart,
+ * broadcast/gcast, and the git pull/release update.
+ */
+export const OWNER_ONLY_COMMANDS = Object.freeze(new Set([
+  'addsudo', 'delsudo', 'sh', 'restart', 'broadcast', 'update',
+]));
+
 /** Commands that only the owner/sudo may run (mirrors SUDO_ONLY_CMDS + sudo plugin). */
 export const SUDO_ONLY_COMMANDS = Object.freeze(new Set([
   'sh',

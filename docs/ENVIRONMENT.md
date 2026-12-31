@@ -74,6 +74,7 @@ keys resolve from `tgcloud/lib/config.js` in this order:
 | `PING_IMG_URL` | `https://iili.io/Npq7fYdz.jpg` | the `/ping` latency probe |
 | `STATS_IMG_URL` | `https://iili.io/UVmYMGJV.jpg` | the `/stats` card |
 | `SUPPORT_GROUP` / `SUPPORT_CHANNEL` | `https://t.me/ChisaSupport` / `…/ChisaUpdates` | Support button, `help_*` `{0}` |
+| `OWNER_ID` | unset | configured bot owners (comma/space separated ids) — the owner tier around `addsudo`/`delsudo`/`sh`/`restart`/`broadcast`/`update` |
 
 The Bot API accepts an HTTP URL in `photo`/`video`, so no media worker is needed
 for these cards: the first send hands over the URL and the returned `file_id` is
@@ -81,6 +82,12 @@ cached in `media_cache` for every later send. A `400`/`404` rejection drops the
 cached id and the very same caption is delivered as text with the same keyboard.
 `/set_var START_VIDEO_URL off` therefore downgrades `/start` and `/help` to their
 images without a redeploy.
+
+`OWNER_ID` is read the same way (`lib/config.js::ownerIds`). With a value, a
+sudoer who is not on that list is refused with `owner_only` for the owner-tier
+commands and every other sudo command still works; the owner does not need a
+`sudo_users` row. Unset (the default) leaves the tier inert and treats the sudo
+list as the owner set.
 
 Var names are 1–64 ASCII alphanumerics/underscores and are stored upper-cased
 (`Database::set_var` upstream). Names containing `TOKEN`, `KEY`, `SECRET`,
@@ -129,7 +136,7 @@ These are **not required** for the bot to run:
 ## 5. Verifying configuration
 
 ```bash
-npm test                        # 189 tests, no network, no secrets
+npm test                        # 197 tests, no network, no secrets
 node scripts/audit_replies.mjs   # 502 dispatches → answered/silent/errors
 npx tgcloud diff                # shows exactly what will deploy
 curl https://<deployment>/health # { ok: true, playback: "not_checked" }
