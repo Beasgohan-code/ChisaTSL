@@ -556,6 +556,15 @@ Single(1) → Off` through `chat_settings.loop_mode`), and the four seek buttons
 `admin_seek_fwd_30` with the resulting `mm:ss`). An unknown action answers
 `unknown_callback` and posts nothing.
 
+`VSkip|<chat>` is not a bare job: it records one vote per presser in
+`chat_settings[voteskip:<track_id>]` against `chat_settings.vote_skip_limit`
+(default 3, `config/mod.rs:346`). Below quorum the toast is
+`admin_voteskip_count` (`Vote-skip: n/required`); at quorum it answers
+`admin_voteskip_passed`, burns the tally, deletes the head row and sends the
+successor's now-playing card plus a `runtime.skip` job — or, when the queue runs
+out, idles the session with a `runtime.stop` job and no card. With nothing
+playing it alerts `admin_nothing_playing`. The embedded chat id is ignored.
+
 ### Stats navigation (`/stats` card, `GlobalStats`, `TopOverall`, `GetStatsNow <view>`)
 
 `GlobalStats` edits the caption to `📊 ʙᴏᴛ sᴛᴀᴛɪsᴛɪᴄs` + `bot_statistics_title` +

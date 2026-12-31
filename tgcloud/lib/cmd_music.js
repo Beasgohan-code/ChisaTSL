@@ -57,6 +57,93 @@ export async function handlePlayFamily(ctx) {
  * The session/queue state is moved here (the isolate owns the database) and the
  * runtime job still performs the actual stream work.
  */
+/**
+ * `Queue::vote_skip` — one vote per user per track. Votes live in
+ * `chat_settings[voteskip:<track_id>]` as a comma list, so the tally follows
+ * the track and survives the isolate. `required` is `vote_skip_limit`
+ * (`config/mod.rs:346`, default 3).
+ *
+ * Returns `{ state: 'nothing_playing' }`, `{ state: 'recorded', count, required }`,
+ * or — once the quorum is reached — `{ state: 'passed', next }` (the successor's
+ * now-playing payload) / `{ state: 'passed_ended' }`.
+ */
+export async function voteSkip(db, chatId, userId, { required = 3 } = {}) {
+  const need = Math.max(1, Number(required) || 3);
+  const setting = async (key, fallback = null) => {
+    const row = db?.get
+      ? await db.get('SELECT value FROM chat_settings WHERE chat_id = ? AND key = ?', [chatId, key])
+      : null;
+    return row?.value ?? fallback;
+  };
+  const setSetting = async (key, value) => {
+    if (!db?.run) return;
+    await db.run(
+      `INSERT INTO chat_settings (chat_id, key, value, updated_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(chat_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      [chatId, key, String(value), Date.now()],
+    );
+  };
+  const rows = db?.all
+    ? await db.all('SELECT * FROM queues WHERE chat_id = ? ORDER BY position ASC', [chatId])
+    : [];
+  const head = rows[0];
+  if (!head) return { state: 'nothing_playing', count: 0, required: need };
+
+  const key = `voteskip:${head.track_id}`;
+  const votes = new Set(String((await setting(key, '')) ?? '').split(',').filter(Boolean));
+  votes.add(String(userId));
+  await setSetting(key, [...votes].join(','));
+  const count = votes.size;
+  if (count < need) return { state: 'recorded', count, required: need };
+
+  await setSetting(key, '');
+  if (rows.length <= 1) {
+    if (db?.run) await db.run('DELETE FROM queues WHERE chat_id = ?', [chatId]);
+    if (db?.run) {
+      await db.run(
+        `INSERT INTO playback_sessions (chat_id, updated_at, status, current_track_json, position_sec)
+         VALUES (?, ?, 'idle', NULL, 0)
+         ON CONFLICT(chat_id) DO UPDATE SET status = 'idle', current_track_json = NULL, position_sec = 0,
+           updated_at = excluded.updated_at`,
+        [chatId, Date.now()],
+      );
+    }
+    return { state: 'passed_ended', count, required: need };
+  }
+
+  if (db?.run) await db.run('DELETE FROM queues WHERE id = ?', [head.id]);
+  if (db?.run) {
+    await db.run(
+      `INSERT INTO playback_sessions (chat_id, updated_at, status, position_sec)
+       VALUES (?, ?, 'playing', 0)
+       ON CONFLICT(chat_id) DO UPDATE SET status = 'playing', position_sec = 0, updated_at = excluded.updated_at`,
+      [chatId, Date.now()],
+    );
+  }
+  const remaining = rows.slice(1);
+  const next = {
+    track: {
+      id: remaining[0].track_id,
+      title: remaining[0].title,
+      duration_secs: Number(remaining[0].duration_sec ?? 0),
+      requested_by: remaining[0].requested_by_name,
+      requested_by_id: Number(remaining[0].requested_by ?? 0),
+      kind: remaining[0].is_live ? 'LiveRadio' : 'Audio',
+    },
+    tracks: remaining.slice(0, 16).map((row) => ({
+      id: row.track_id,
+      title: row.title,
+      duration_secs: Number(row.duration_sec ?? 0),
+      requested_by: row.requested_by_name,
+      requested_by_id: Number(row.requested_by ?? 0),
+      kind: row.is_live ? 'LiveRadio' : 'Audio',
+    })),
+    paused: false,
+    autoplay: (await setting('autoplay', '1')) === '1',
+  };
+  return { state: 'passed', count, required: need, next };
+}
+
 export async function handlePlaybackControl(ctx) {
   const canonical = ctx.canonical;
   const map = {
@@ -251,30 +338,12 @@ export async function handlePlaybackControl(ctx) {
   }
   if (canonical === 'voteskip') {
     const required = Math.max(1, Number(await setting('vote_skip_limit', 3)) || 3);
-    const head = (await queueRows())[0];
-    if (!head) return { ok: false, action: canonical, state: 'nothing_playing' };
-    const votesKey = `voteskip:${head.track_id}`;
-    const stored = String((await setting(votesKey, '')) ?? '');
-    const votes = new Set(stored.split(',').filter(Boolean));
-    votes.add(String(ctx.userId));
-    await setSetting(votesKey, [...votes].join(','));
-    const count = votes.size;
-    if (count < required) {
-      const job = await enqueue();
-      return { ok: true, action: canonical, state: 'recorded', count, required, job_id: job.job_id };
+    const result = await voteSkip(ctx.db, ctx.chatId, ctx.userId, { required });
+    if (result.state === 'nothing_playing') {
+      return { ok: false, action: canonical, state: 'nothing_playing' };
     }
-    await setSetting(votesKey, '');
-    const rows = await queueRows();
-    if (rows.length <= 1) {
-      await clearQueue();
-      await patch({ status: 'idle', current_track_json: null, position_sec: 0 });
-      const job = await enqueue();
-      return { ok: true, action: canonical, state: 'passed_ended', count, required, job_id: job.job_id };
-    }
-    await ctx.db?.run?.('DELETE FROM queues WHERE id = ?', [rows[0].id]);
-    await patch({ status: 'playing', position_sec: 0 });
     const job = await enqueue();
-    return { ok: true, action: canonical, state: 'passed', count, required, next: await nowPlaying(), job_id: job.job_id };
+    return { ok: true, action: canonical, ...result, job_id: job.job_id };
   }
   const job = await enqueue();
   return { ok: true, action: `queued_${canonical}`, canonical, job_id: job.job_id };

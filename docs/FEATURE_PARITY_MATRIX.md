@@ -6,7 +6,7 @@ Every feature from `Beasgohan-code/Multi-MusicBot` (`b12a894`, branch `arena/2a8
 
 Status Legend: **Working** | **Partially working** | **Broken** | **Missing** | **Unverified**
 
-Evidence for every row below comes from `node --test tests/*.test.mjs` (207 tests) on real `node:sqlite`, plus `node scripts/audit_replies.mjs` (502 dispatches, 0 silent). Anything that needs a live bot token, a live voice chat or FFmpeg is labelled **Unverified** — it has never been run against Telegram from this sandbox.
+Evidence for every row below comes from `node --test tests/*.test.mjs` (213 tests) on real `node:sqlite`, plus `node scripts/audit_replies.mjs` (502 dispatches, 0 silent). Anything that needs a live bot token, a live voice chat or FFmpeg is labelled **Unverified** — it has never been run against Telegram from this sandbox.
 
 ## 1. Command surface
 
@@ -32,6 +32,7 @@ Per-command tables (scope + aliases + handler) live in `docs/COMMAND_INVENTORY.m
 | Core Bot | `/start`, `/help`, `/ping`, `/stats` captioned cards (video → image → text) | `src/plugins/tools/mod.rs`, `src/utils/rich_msg.rs` | **Working** (`lib/media.js` sends by URL then by cached `file_id`; `/ping` measures the real delivery round trip) | `handlers/message.js` + `lib/media.js` + `lib/config.js` + `media_cache` |
 | Playback | Queue panel + per-track delete (`GetQueued`, `qdel`) | `src/plugins/tools/mod.rs:1823-1900` | **Working** (`queued_tracks_title`, `remove_btn`, `removed_track`, `track_not_found`, linked-channel variant) | `handlers/callback_query.js` |
 | Playback | Now-playing transport buttons (`ADMIN Pp\|Pause\|Resume\|Skip\|Replay\|Stop\|Mute\|Unmute\|Shuffle\|Loop\|seek`) | `src/plugins/admins/mod.rs:677-900` | **Working** (upstream toasts, playback-control gate, panel chat authoritative, runtime jobs) | `handlers/callback_query.js` |
+| Playback | `VSkip\|<chat>` vote-skip button (per-presser votes, quorum, successor card) | `src/plugins/admins/mod.rs:611-680` | **Working** (`admin_voteskip_count`/`admin_voteskip_passed`, `vote_skip_limit`, `runtime.skip`/`runtime.stop`, panel chat authoritative) | `handlers/callback_query.js` + `lib/cmd_music.js` |
 | Playback | Text playback control — `/pause`, `/resume`, `/vcmute`, `/vcunmute`, `/stop`, `/skip [n]`, `/shuffle`, `/loop`, `/seek <t>`, `/seekback <t>` | `src/plugins/admins/mod.rs:101-360` | **Working** (real state moves: `playback_sessions.status/volume/position_sec`, `queues` deletes, `chat_settings.loop_mode`; upstream `admin_1..admin_12`, `admin_21/23/27/28/30`, `admin_loop_mode`, `admin_seeked` texts) | `lib/cmd_music.js` + `lib/replies.js` |
 | Playback | `/voteskip` quorum vote (`vote_skip_limit`, default 3) | `src/plugins/admins/mod.rs:300-360`, `src/config/mod.rs:346` | **Working** (per-track vote store `voteskip:<track_id>`, `admin_voteskip_*` texts, auto-advance on quorum) | `lib/cmd_music.js` + `lib/replies.js` |
 | Stats | `GlobalStats`, `TopOverall`/`TOPMARKUPGET`/`GETSTATS`, `GetStatsNow Tracks\|Chats\|Users\|Here` | `src/plugins/tools/mod.rs:1644-1810` | **Working** (`gstats_11`, `overall_stats_panel`, `stats_view_title` bodies, back keyboard) | `handlers/callback_query.js` |

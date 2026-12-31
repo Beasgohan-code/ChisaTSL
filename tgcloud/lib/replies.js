@@ -40,7 +40,7 @@ function loopModeLabel(mode, lang) {
 }
 
 /** `panels.spawn_now_playing` — caption + live player keyboard. */
-function nowPlayingReply(payload, lang) {
+export function nowPlayingReply(payload, lang) {
   const track = payload?.track ?? {};
   const tracks = Array.isArray(payload?.tracks) ? payload.tracks : [track];
   const paused = Boolean(payload?.paused);

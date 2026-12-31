@@ -34,6 +34,8 @@ import {
 } from '../lib/content.js';
 import { preloadLanguage, t, tr, trf } from '../lib/i18n.js';
 import { fmtSecs, pbtn } from '../lib/panels.js';
+import { voteSkip } from '../lib/cmd_music.js';
+import { nowPlayingReply } from '../lib/replies.js';
 import { escapeHtml, pe } from '../lib/premium_emoji.js';
 import { richMd } from '../lib/rich_msg.js';
 
@@ -1103,10 +1105,36 @@ export default async function handleCallbackQuery(query, ctx = {}) {
   }
 
   if (data.startsWith('VSkip|')) {
-    const targetChatId = Number(data.slice('VSkip|'.length)) || chatId;
-    const job = await enqueuePanelJob('runtime.voteskip', { target_chat_id: targetChatId });
-    await answer();
-    return { ok: true, action: 'VSkip', job_id: job.job_id };
+    // `admins/mod.rs:611-680` — the button counts one vote per presser against
+    // `vote_skip_limit`, toasts the tally, and only advances on quorum. The
+    // embedded chat id is ignored: the panel's chat is authoritative.
+    const required = Math.max(1, Number(await getSetting(db, chatId, 'vote_skip_limit', 3)) || 3);
+    const vote = await voteSkip(db, chatId, query.from?.id ?? 0, { required });
+    if (vote.state === 'nothing_playing') {
+      await answer(tr('admin_nothing_playing', lang), true);
+      return { ok: false, action: 'VSkip', state: 'nothing_playing' };
+    }
+    if (vote.state === 'recorded') {
+      await answer(trf('admin_voteskip_count', lang, [String(vote.count), String(vote.required)]));
+      return { ok: true, action: 'VSkip', state: 'recorded', votes: vote.count, required: vote.required };
+    }
+    await answer(tr('admin_voteskip_passed', lang));
+    if (vote.state === 'passed_ended') {
+      const job = await enqueuePanelJob('runtime.stop', { target_chat_id: chatId });
+      return {
+        ok: true, action: 'VSkip', state: 'passed_ended', votes: vote.count, required: vote.required, job_id: job.job_id,
+      };
+    }
+    const card = nowPlayingReply(vote.next, lang);
+    if (api?.sendMessage) {
+      await api.sendMessage({
+        chat_id: chatId, text: card.text, reply_markup: card.markup, parse_mode: 'HTML',
+      });
+    }
+    const job = await enqueuePanelJob('runtime.skip', { target_chat_id: chatId, reason: 'voteskip' });
+    return {
+      ok: true, action: 'VSkip', state: 'passed', votes: vote.count, required: vote.required, job_id: job.job_id,
+    };
   }
 
   if (data.startsWith('add_playlist ')) {
