@@ -80,8 +80,8 @@ function messageFor(canonical, userId, chatId = CHAT_ID) {
 }
 
 test('every Multi-MusicBot alias resolves to a canonical command', () => {
-  assert.equal(Object.keys(COMMAND_ALIASES).length, 321);
-  assert.equal(ALL_CANONICAL_COMMANDS.length, 251);
+  assert.equal(Object.keys(COMMAND_ALIASES).length, 322);
+  assert.equal(ALL_CANONICAL_COMMANDS.length, 252);
   for (const alias of Object.keys(COMMAND_ALIASES)) {
     assert.ok(isKnownCommand(alias), `${alias} should be known`);
     const parsed = parseCommand(`/${alias} arg`);
@@ -132,7 +132,8 @@ test('every command executes through the message handler for owner, admin and me
   }
   for (const canonical of ['ban', 'mute', 'warn', 'lock', 'setwelcome', 'disable']) {
     const res = results.member.find((r) => r.canonical === canonical).res;
-    assert.equal(res.action, 'admin_only', `${canonical} must be admin-only`);
+    const expectedAction = ['disable', 'enable'].includes(canonical) ? 'disable_admin_only' : 'admin_only';
+    assert.equal(res.action, expectedAction, `${canonical} must be admin-only`);
   }
 });
 

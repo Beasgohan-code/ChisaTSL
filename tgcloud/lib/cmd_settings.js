@@ -20,7 +20,7 @@ import {
   saveNote, getNote, listNotes, deleteNote,
   captureFilterCopy, requestFilterClear,
 } from './content.js';
-import { t } from './i18n.js';
+import { t, tr } from './i18n.js';
 import { activityEventCard, shouldEmit } from './logger.js';
 import { handleGroupPhoto } from './cmd_media.js';
 
@@ -233,12 +233,10 @@ export async function handleLockFamily(ctx) {
 
 export async function handleBlacklistWords(ctx) {
   const word = ctx.args.trim().toLowerCase();
+  if (ctx.canonical === 'blacklistmode') {
+    return handleModeSetting(ctx, 'blacklist_mode', ctx.canonical, ['delete', 'mute', 'kick', 'ban']);
+  }
   if (!word) {
-    if (ctx.canonical === 'blacklistmode') {
-      const mode = ctx.args.trim().toLowerCase() || 'delete';
-      await setSetting(ctx, 'blacklist_mode', mode);
-      return { ok: true, action: 'blacklistmode', mode };
-    }
     const rows = ctx.db?.all
       ? await ctx.db.all('SELECT word FROM chat_blacklist_words WHERE chat_id = ? ORDER BY word ASC', [ctx.chatId])
       : [];
@@ -259,9 +257,7 @@ export async function handleBlacklistWords(ctx) {
 
 export async function handleStickerBlacklist(ctx) {
   if (ctx.canonical === 'blstickermode') {
-    const mode = ctx.args.trim().toLowerCase() || 'delete';
-    await setSetting(ctx, 'blsticker_mode', mode);
-    return { ok: true, action: 'blstickermode', mode };
+    return handleModeSetting(ctx, 'blsticker_mode', ctx.canonical, ['delete', 'mute', 'kick', 'ban']);
   }
   if (ctx.canonical === 'blsticker') {
     const rows = ctx.db?.all
@@ -706,6 +702,27 @@ export async function handleLogFamily(ctx) {
   return { ok: true, action: ctx.canonical, log_channel: channel };
 }
 
+/**
+ * `/disable [cmd]`, `/enable [cmd]`, `/disabled` — `tools/mod.rs:871`. Moderators
+ * only, and the bookkeeping commands can never be disabled themselves.
+ */
+/**
+ * `manage::handle_mode` — no argument shows the current mode, a listed value is
+ * saved, anything else answers `manage_usage_mode`.
+ */
+async function handleModeSetting(ctx, key, label, allowed, fallback = 'delete') {
+  const current = (await getSetting(ctx, key)) ?? fallback;
+  const raw = ctx.args.trim().toLowerCase();
+  if (!raw) {
+    return { ok: true, action: ctx.canonical, state: 'status', mode: current, label, allowed };
+  }
+  if (!allowed.includes(raw)) {
+    return { ok: false, action: ctx.canonical, error: 'usage', mode_label: label, allowed };
+  }
+  await setSetting(ctx, key, raw);
+  return { ok: true, action: ctx.canonical, state: 'set', mode: raw, label, allowed };
+}
+
 export async function handleDisableCommands(ctx) {
   if (ctx.canonical === 'disabled') {
     const rows = ctx.db?.all
@@ -713,18 +730,33 @@ export async function handleDisableCommands(ctx) {
       : [];
     return { ok: true, action: 'disabled', commands: rows.map((r) => r.command) };
   }
-  const name = ctx.args.trim().toLowerCase();
-  if (!name) return usage(ctx.canonical, `${ctx.canonical} <command>`);
-  if (ctx.canonical === 'enable') {
-    await ctx.db?.run?.('DELETE FROM disabled_commands WHERE chat_id = ? AND command = ?', [ctx.chatId, name]);
-    return { ok: true, action: 'enable', command: name };
+  if (!ctx.isAdmin && !ctx.isSudo) {
+    return { ok: false, action: ctx.canonical, text: tr('disable_admin_only', ctx.lang || 'en') };
   }
+  const name = ctx.args.trim().replace(/^\//, '').toLowerCase();
+  if (!name || !/^[a-z0-9_]+$/.test(name)) {
+    return { ok: false, action: ctx.canonical, error: 'usage', usage_key: 'disable_usage' };
+  }
+  if (['disable', 'enable', 'disabled', 'help', 'start'].includes(name)) {
+    return { ok: false, action: ctx.canonical, text: tr('disable_locked', ctx.lang || 'en') };
+  }
+  const existing = ctx.db?.get
+    ? await ctx.db.get('SELECT command FROM disabled_commands WHERE chat_id = ? AND command = ?', [ctx.chatId, name])
+    : null;
+  if (ctx.canonical === 'enable') {
+    if (!existing) {
+      return { ok: true, action: 'enable', command: name, changed: false };
+    }
+    await ctx.db.run('DELETE FROM disabled_commands WHERE chat_id = ? AND command = ?', [ctx.chatId, name]);
+    return { ok: true, action: 'enable', command: name, changed: true };
+  }
+  if (existing) return { ok: true, action: 'disable', command: name, changed: false };
   await ctx.db?.run?.(
     `INSERT INTO disabled_commands (chat_id, command, disabled_by, created_at)
      VALUES (?, ?, ?, ?) ON CONFLICT(chat_id, command) DO NOTHING`,
     [ctx.chatId, name, ctx.userId, Date.now()],
   );
-  return { ok: true, action: 'disable', command: name };
+  return { ok: true, action: 'disable', command: name, changed: true };
 }
 
 export async function handleTag(ctx) {

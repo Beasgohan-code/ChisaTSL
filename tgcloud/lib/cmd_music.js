@@ -8,6 +8,7 @@
  */
 
 import { usage } from './cmd_helpers.js';
+import { tr, trf } from './i18n.js';
 import { addDj, removeDj, listDjs, setDjMode, isDjModeEnabled } from './dj.js';
 import {
   addToPlaylist, clearPlaylist, getPlaylist, parsePlaylistDeleteArg, removeFromPlaylist,
@@ -328,13 +329,48 @@ export async function handleRadio(ctx) {
 }
 
 export async function handleChannelplay(ctx) {
-  if (!ctx.args.trim()) return usage('channelplay', 'channelplay <linked channel id>');
-  await ctx.db?.run?.(
-    `INSERT INTO chat_settings (chat_id, key, value, updated_at) VALUES (?, 'linked_channel', ?, ?)
-     ON CONFLICT(chat_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-    [ctx.chatId, ctx.args.trim(), Date.now()],
-  );
-  return { ok: true, action: 'channelplay', linked_channel: ctx.args.trim() };
+  // `play::handle_channelplay` (`play/mod.rs:575`).
+  if (!ctx.isAdmin && !ctx.isSudo) {
+    return { ok: false, action: 'channelplay', text: tr('channelplay_admin_only', ctx.lang || 'en') };
+  }
+  const arg = ctx.args.trim();
+  if (arg.toLowerCase() === 'disable') {
+    await ctx.db?.run?.("DELETE FROM chat_settings WHERE chat_id = ? AND key = 'linked_channel'", [ctx.chatId]);
+    return { ok: true, action: 'channelplay', state: 'disabled' };
+  }
+  const target = /^-?\d+$/.test(arg) ? Number(arg) : null;
+  if (target === null) {
+    // Usage text is `cplay_1` with this chat's id, exactly like upstream.
+    return { ok: false, action: 'channelplay', state: 'usage', chat_id: ctx.chatId };
+  }
+  let chat = null;
+  try {
+    chat = ctx.api?.getChat ? await ctx.api.getChat({ chat_id: target }) : null;
+  } catch (error) {
+    return {
+      ok: false,
+      action: 'channelplay',
+      state: 'no_access',
+      chat_id: target,
+      detail: String(error?.message ?? 'unknown error'),
+    };
+  }
+  if (!chat) {
+    return { ok: false, action: 'channelplay', state: 'no_access', chat_id: target, detail: 'no access' };
+  }
+  if (!['channel', 'supergroup', 'group'].includes(String(chat.type ?? ''))) {
+    return { ok: false, action: 'channelplay', state: 'not_channel' };
+  }
+  try {
+    await ctx.db?.run?.(
+      `INSERT INTO chat_settings (chat_id, key, value, updated_at) VALUES (?, 'linked_channel', ?, ?)
+       ON CONFLICT(chat_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      [ctx.chatId, String(target), Date.now()],
+    );
+  } catch (error) {
+    return { ok: false, action: 'channelplay', state: 'save_failed', detail: String(error?.message ?? '') };
+  }
+  return { ok: true, action: 'channelplay', state: 'linked', chat_id: target };
 }
 
 export async function handleSong(ctx) {
@@ -381,6 +417,14 @@ export async function handleLyricsSettings(ctx) {
 }
 
 export async function handleMusicTools(ctx) {
+  if (ctx.canonical === 'identify' || ctx.canonical === 'songname') {
+    // Upstream declares IDENTIFY_COMMAND but has no handler; answer with the
+    // queue head the runtime would identify.
+    const head = await currentTrack(ctx);
+    return head
+      ? { ok: true, action: 'identify', title: head.title, vidid: head.vidid }
+      : { ok: false, action: 'identify', state: 'nothing_playing' };
+  }
   const map = {
     hot: 'runtime.top_played',
     identify: 'runtime.identify',

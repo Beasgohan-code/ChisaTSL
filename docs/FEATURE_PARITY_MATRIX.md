@@ -6,19 +6,19 @@ Every feature from `Beasgohan-code/Multi-MusicBot` (`b12a894`, branch `arena/2a8
 
 Status Legend: **Working** | **Partially working** | **Broken** | **Missing** | **Unverified**
 
-Evidence for every row below comes from `node --test tests/*.test.mjs` (137 tests) on real `node:sqlite`, plus `node scripts/audit_replies.mjs` (502 dispatches, 0 silent). Anything that needs a live bot token, a live voice chat or FFmpeg is labelled **Unverified** — it has never been run against Telegram from this sandbox.
+Evidence for every row below comes from `node --test tests/*.test.mjs` (145 tests) on real `node:sqlite`, plus `node scripts/audit_replies.mjs` (502 dispatches, 0 silent). Anything that needs a live bot token, a live voice chat or FFmpeg is labelled **Unverified** — it has never been run against Telegram from this sandbox.
 
 ## 1. Command surface
 
 | Metric | Legacy (Rust) | ChisaTSL | Evidence |
 | --- | --- | --- | --- |
-| Canonical commands | 251 | **251** | `tgcloud/lib/commands.js`, `tests/command_parity.test.mjs` |
-| Aliases / triggers | 321 | **321** | same |
-| Commands with a wired handler | 251 | **251** | `tgcloud/lib/dispatch.js` → `UNHANDLED_COMMANDS === []` |
+| Canonical commands | 252 | **252** | `tgcloud/lib/commands.js`, `tests/command_parity.test.mjs` |
+| Aliases / triggers | 322 | **322** | same |
+| Commands with a wired handler | 252 | **252** | `tgcloud/lib/dispatch.js` → `UNHANDLED_COMMANDS === []` |
 | Alias catalogue source of truth | `strings/cmds/en.yml` + plugin `match cmd` arms | ported 1:1 | `docs/COMMAND_INVENTORY.md` |
 | Locales (`strings/langs/*.yml`) | 50 | **50** | `tgcloud/data/strings/*` |
 | Premium custom emoji | 150 IDs + 5 Fiona packs | **150** | `tgcloud/lib/premium_emoji.js` |
-| Commands that answer in Telegram | 251 | **251** | `tgcloud/lib/replies.js`, `scripts/audit_replies.mjs` |
+| Commands that answer in Telegram | 252 | **252** | `tgcloud/lib/replies.js`, `scripts/audit_replies.mjs` |
 
 Per-command tables (scope + aliases + handler) live in `docs/COMMAND_INVENTORY.md`.
 
@@ -27,6 +27,8 @@ Per-command tables (scope + aliases + handler) live in `docs/COMMAND_INVENTORY.m
 | Domain | Feature | Legacy Source | Status | Serverless Target |
 | --- | --- | --- | --- | --- |
 | Core Bot | `/start`, `/help`, `/ping`, `/stats` captioned cards (video → image → text) | `src/plugins/tools/mod.rs`, `src/utils/rich_msg.rs` | **Working** (`lib/media.js` sends by URL then by cached `file_id`; `/ping` measures the real delivery round trip) | `handlers/message.js` + `lib/media.js` + `lib/config.js` + `media_cache` |
+| Sudo tools | `format_id_list` lists (`/blacklistedchat`, `/authorized`, `/blockedusers`), `/blacklistchat` + `leaveChat`, `/whitelistchat`, `/authorize`, `/block` | `src/plugins/sudo/mod.rs:82-120, 660-880` | **Working** (sorted/deduped id lines, `sudo_more` past 100, upstream usage/empty strings) | `lib/cmd_sudo.js` + `lib/replies.js` |
+| Chat settings | `/disable`, `/enable`, `/disabled`, `/blacklistmode`, `/blstickermode`, `/reports` status, `/botperms`, `/channelplay` | `src/plugins/tools/mod.rs:871`, `src/plugins/manage/mod.rs:596, 1697, 2398, 2490`, `src/plugins/play/mod.rs:575` | **Working** (`disable_*`, `manage_mode_*`, membership `<pre>` JSON, `channelplay_*`/`cplay_7`) | `lib/cmd_settings.js` + `lib/cmd_core.js` + `lib/cmd_music.js` |
 | Core Bot | `/help` 25-category (9 music + 16 modules) 4-column grid, 6 rows/page | `src/plugins/tools/mod.rs` | **Working** | `lib/help.js` + `handlers/callback_query.js` |
 | Core Bot | `/ping`, `/stats`, `/gstats` cards | `src/plugins/tools/mod.rs` | **Working** | `lib/ui.js` (`buildPingCard`, `buildStatsCard`) |
 | Core Bot | `/lang` 50 languages, 2-column grid, per-chat persistence | `src/utils/i18n.rs`, `strings/` | **Working** — all 50 `strings/langs/*.yml` packs ported (1095 keys each), placeholder-checked fallback | `lib/i18n.js` + `data/strings/*` |

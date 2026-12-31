@@ -46,7 +46,8 @@ export function toSmallCaps(text) {
     k: 'ᴋ', l: 'ʟ', m: 'ᴍ', n: 'ɴ', o: 'ᴏ', p: 'ᴘ', q: 'ǫ', r: 'ʀ', s: 's', t: 'ᴛ',
     u: 'ᴜ', v: 'ᴠ', w: 'ᴡ', x: 'x', y: 'ʏ', z: 'ᴢ',
   };
-  return String(text).replace(/[a-z]/g, (c) => map[c] || c);
+  // `to_small_caps` lowercases first, so already-uppercase titles map too.
+  return String(text).replace(/[A-Za-z]/g, (c) => map[c] || map[c.toLowerCase()] || c);
 }
 
 /** Short label for a category, mirroring `short_help_label`. */

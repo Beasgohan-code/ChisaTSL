@@ -32,18 +32,28 @@ function userCode(result) {
   return `<code>${result.user_id ?? result.chat_id ?? 0}</code>`;
 }
 
+/** `sudo::format_id_list` — ✅ small-caps title, first 100 ids, `sudo_more` tail. */
+function idList(ids, titleKey, emptyKey, lang) {
+  const unique = [...new Set((Array.isArray(ids) ? ids : []).map((id) => Number(id)))].sort((a, b) => a - b);
+  if (!unique.length) {
+    return `${pe('CHECK_CIRCLE')} <b>${toSmallCaps(tr(titleKey, lang))}</b>\n\n${tr(emptyKey, lang)}`;
+  }
+  const body = unique.slice(0, 100).map((id) => `• <code>${id}</code>`).join('\n');
+  const more = unique.length > 100 ? trf('sudo_more', lang, [unique.length - 100]) : '';
+  return `${pe('CHECK_CIRCLE')} <b>${toSmallCaps(tr(titleKey, lang))}</b> (${unique.length})\n${body}${more}`;
+}
+
 function listText(rows, mapRow, empty) {
   if (!rows || !rows.length) return empty;
   return rows.map(mapRow).join('\n');
 }
 
-/** Commands handled by the persistent runtime rather than the control plane. */
-const RUNTIME_COMMANDS = {
-  restart: 'runtime.restart',
-  update: 'runtime.update',
-  speedtest: 'runtime.speedtest',
-  autoend: 'runtime.autoend',
-};
+/**
+ * Commands handed to the persistent runtime. Every one of them now has its own
+ * upstream-shaped answer, so this map stays empty on purpose: a command that
+ * slips in here would fall back to a meaningless header card.
+ */
+const RUNTIME_COMMANDS = {};
 
 /** Plain on/off feature toggles (`manage_toggle_set`). */
 const TOGGLE_LABELS = {
@@ -63,6 +73,7 @@ const TOGGLE_LABELS = {
   nsfwunfree: 'NSFW-unfree',
   raid: 'Raid mode',
   reports: 'Reports',
+  djauto: 'DJ auto',
   stickers: 'Stickers',
   strongwarn: 'Strong warns',
   videomode: 'Video mode',
@@ -107,6 +118,15 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
     return { text: trf('sudo_usage_var', lang, [r.cmd ?? canonical, r.value_suffix ?? '']) };
   }
 
+  // A handler may name the exact upstream usage template (`sudo_usage_chat_id`).
+  // `manage::handle_mode` names its own usage template.
+  if (r.error === 'usage' && r.mode_label) {
+    const body = trf('manage_usage_mode', lang, [r.mode_label, (r.allowed || []).join('|')]);
+    return { text: trf('manage_usage', lang, [escapeHtml(body)]) };
+  }
+  if (r.error === 'usage' && r.usage_key) {
+    return { text: trf(r.usage_key, lang, [canonical]) };
+  }
   // Usage errors prefer the per-command `manage_usage_*` template.
   if (r.error === 'usage') {
     // A handler that already knows the exact upstream literal keeps it (antiflood).
@@ -121,6 +141,11 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
     return { text: trf('manage_usage', lang, [`/${canonical}`]) };
   }
 
+  // A handler that authored its own refusal text wins over the generic case.
+  // (`/update`/`/gitpull` still append their repository footer in their case.)
+  if (r.text && !r.error && r.ok === false && !['update', 'gitpull', 'up'].includes(canonical)) {
+    return { text: r.text, ...(r.markup ? { markup: r.markup } : {}) };
+  }
   switch (canonical) {
     // ── Music / playback (jobs handed to the persistent runtime) ──
     case 'play':
@@ -223,6 +248,55 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
           };
       }
     }
+    case 'channelplay': {
+      // `play::handle_channelplay` — disabled / linked / not-a-chat / no access /
+      // save failure, else the `cplay_1` usage text.
+      switch (r.state) {
+        case 'disabled':
+          return { text: tr('cplay_7', lang) };
+        case 'not_channel':
+          return { text: tr('channelplay_not_channel', lang) };
+        case 'no_access':
+          return {
+            text: trf('channelplay_no_access', lang, [r.chat_id ?? '', escapeHtml(String(r.detail ?? ''))]),
+          };
+        case 'save_failed':
+          return { text: trf('channelplay_save_failed', lang, [escapeHtml(String(r.detail ?? ''))]) };
+        case 'linked':
+          return {
+            text: trf('channelplay_linked', lang, [pe('CHECK_CIRCLE'), r.chat_id ?? '']),
+          };
+        default:
+          return { text: trf('cplay_1', lang, [r.chat_id ?? '', 'channelplay']) };
+      }
+    }
+    case 'botperms': {
+      // `manage/mod.rs:2398` — pretty JSON of the bot's member record.
+      const member = r.member;
+      if (!member) return { text: r.text ?? 'Bot permissions could not be fetched.' };
+      const snapshot = {
+        status: member.status ?? 'unknown',
+        can_invite_users: member.can_invite_users ?? null,
+        can_manage_video_chats: member.can_manage_video_chats ?? null,
+        can_delete_messages: member.can_delete_messages ?? null,
+        can_restrict_members: member.can_restrict_members ?? null,
+        can_pin_messages: member.can_pin_messages ?? null,
+      };
+      return {
+        text: `<b>Current bot membership and permissions</b>\n<pre>${escapeHtml(JSON.stringify(snapshot, null, 2))}</pre>`,
+      };
+    }
+    case 'identify':
+      // No upstream handler; the current queue head is the honest answer.
+      if (r.state === 'nothing_playing' || !r.title) return { text: tr('queue_2', lang) };
+      return { text: `${pe('MUSIC_NOTE')} <b>${escapeHtml(String(r.title))}</b>${r.vidid ? ` <code>[${escapeHtml(String(r.vidid))}]</code>` : ''}` };
+    case 'dj':
+      return {
+        text: `${pe('CHECK')} ${trf('manage_toggle_status', lang, [
+          'DJ mode',
+          r.mode ? tr('enabled_caps', lang) : tr('disabled_caps', lang),
+        ])}${Array.isArray(r.djs) && r.djs.length ? `\n${listText(r.djs, (dj) => `• <code>${dj.user_id}</code>`, '')}` : `\n${tr('manage_none', lang)}`}`,
+      };
     case 'lyrics':
     case 'song':
       return { text: tr('lyrics_2', lang) };
@@ -482,22 +556,66 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
     case 'sudolist':
       return { text: Array.isArray(r.users) && r.users.length ? listText(r.users, (u) => `• <code>${u}</code>`, '') : tr('sudo_7', lang) };
     case 'authorize':
-      return { text: trf('manage_toggle_set', lang, ['Authorized chat', ON_OFF(r.authorized, lang)]) };
+      // `sudo/mod.rs:858` — ✅ + `sudo_chat_authorized` for the given chat id.
+      return { text: `${pe('CHECK_CIRCLE')} ${trf('sudo_chat_authorized', lang, [r.chat_id ?? ''])}` };
     case 'unauthorize':
-      return { text: trf('manage_toggle_set', lang, ['Authorized chat', ON_OFF(!r.authorized, lang)]) };
+      return { text: `${pe('CHECK_CIRCLE')} ${trf('sudo_chat_unauthorized', lang, [r.chat_id ?? ''])}` };
     case 'authorized':
-      return { text: Array.isArray(r.chats) && r.chats.length ? listText(r.chats, (c) => `• <code>${c}</code>`, '') : tr('manage_none', lang) };
-    case 'blacklistchat':
+      return { text: idList(r.chats, 'sudo_title_authorized_chats', 'sudo_no_authorized_chats', lang) };
+    case 'blacklistmode':
+    case 'blstickermode': {
+      // `manage::handle_mode` — status, `manage_mode_set`, or `manage_usage_mode`.
+      if (r.error === 'usage') {
+        const body = trf('manage_usage_mode', lang, [r.mode_label ?? '', (r.allowed || []).join('|')]);
+        return { text: trf('manage_usage', lang, [escapeHtml(body)]) };
+      }
+      if (r.state === 'status') {
+        return {
+          text: `${pe('CHECK')} ${trf('manage_mode_status', lang, [
+            r.label ?? '', escapeHtml(String(r.mode ?? '')), (r.allowed || []).join(' | '),
+          ])}`,
+        };
+      }
+      return {
+        text: `${pe('CHECK_CIRCLE')} ${trf('manage_mode_set', lang, [r.label ?? '', escapeHtml(String(r.mode ?? ''))])}`,
+      };
+    }
+    case 'disable': {
+      if (!r.changed) {
+        return { text: trf('disable_already', lang, [r.command ?? '', tr('disabled_word', lang)]) };
+      }
+      return { text: trf('disable_done', lang, [escapeHtml(String(r.command ?? ''))]) };
+    }
+    case 'enable': {
+      if (!r.changed) {
+        return { text: trf('disable_already', lang, [r.command ?? '', tr('enabled_word', lang)]) };
+      }
+      return { text: trf('enable_done', lang, [escapeHtml(String(r.command ?? ''))]) };
+    }
+    case 'disabled': {
+      const commands = Array.isArray(r.commands) ? r.commands : [];
+      if (!commands.length) return { text: tr('disabled_none', lang) };
+      return {
+        text: trf('disabled_list', lang, [
+          commands.length,
+          commands.map((cmd) => `<code>/${escapeHtml(String(cmd))}</code>`).join(' '),
+        ]),
+      };
+    }
+    case 'blacklistchat': {
+      const left = r.left ? tr('sudo_bot_left_chat', lang) : '';
+      return { text: `${pe('CHECK_CIRCLE')} ${trf('sudo_blacklisted_chat', lang, [r.chat_id ?? '', left])}` };
+    }
     case 'whitelistchat':
-      return { text: trf('manage_toggle_set', lang, ['Chat blacklist', ON_OFF(r.blacklisted, lang)]) };
+      return { text: `${pe('CHECK_CIRCLE')} ${trf('sudo_whitelisted_chat', lang, [r.chat_id ?? ''])}` };
     case 'blacklistedchat':
-      return { text: Array.isArray(r.chats) && r.chats.length ? listText(r.chats, (c) => `• <code>${c}</code>`, '') : tr('manage_none', lang) };
+      return { text: idList(r.chats, 'sudo_title_blacklisted_chats', 'sudo_no_blacklisted_chats', lang) };
     case 'block':
-      return { text: r.blocked ? trf('manage_toggle_set', lang, ['Blocked user', 'ON']) : trf('manage_toggle_set', lang, ['Blocked user', 'OFF']) };
+      return { text: `${pe('CHECK_CIRCLE')} ${trf('sudo_blocked', lang, [r.user_id ?? ''])}` };
     case 'unblock':
-      return { text: trf('manage_toggle_set', lang, ['Blocked user', ON_OFF(!r.blocked, lang)]) };
+      return { text: `${pe('CHECK_CIRCLE')} ${trf('sudo_unblocked', lang, [r.user_id ?? ''])}` };
     case 'blockedusers':
-      return { text: Array.isArray(r.users) && r.users.length ? listText(r.users, (u) => `• <code>${u}</code>`, '') : tr('manage_none', lang) };
+      return { text: idList(r.users, 'sudo_title_blocked_users', 'sudo_no_blocked_users', lang) };
     case 'gban':
       return { text: trf('manage_toggle_set', lang, ['Global ban', ON_OFF(true, lang)]) };
     case 'ungban':
@@ -604,6 +722,7 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
         ]),
       };
     case 'strongwarn':
+    case 'djauto':
     case 'reports':
     case 'approval':
     case 'nsfw':
@@ -618,6 +737,14 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
     case 'mediastatus':
     case 'msgdelete':
     case 'msgstatus':
+      if (r.state === 'status') {
+        return {
+          text: `${pe('CHECK')} ${trf('manage_toggle_status', lang, [
+            TOGGLE_LABELS[canonical] ?? canonical,
+            r.enabled ? tr('enabled_caps', lang) : tr('disabled_caps', lang),
+          ])}`,
+        };
+      }
       return {
         text: trf('manage_toggle_set', lang, [TOGGLE_LABELS[canonical] ?? canonical, ON_OFF(r.enabled, lang)]),
       };

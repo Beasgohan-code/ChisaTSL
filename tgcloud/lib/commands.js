@@ -71,7 +71,7 @@ export const COMMAND_ALIASES = Object.freeze({
   'deleteplaylist': 'delplaylist', 'delplaylist': 'delplaylist',
   'delsudo': 'delsudo',
   'demote': 'demote',
-  'disable': 'disable',
+  'disable': 'disable', 'disabled': 'disabled',
   'disconnect': 'disconnect',
   'aidj': 'dj', 'dj': 'dj',
   'djauto': 'djauto',

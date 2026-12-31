@@ -15,7 +15,7 @@ _References to `src/...` and `strings/...` point at the upstream `Beasgohan-code
 - Duplicate event protection & auto-advance Now Playing UI (`tgcloud/endpoints/runtime_event.js`).
 
 ## Phase 2 — Exact UI, Callbacks & Full Command Surface ✅
-- **251 canonical commands / 321 aliases**, regenerated from `strings/cmds/en.yml` plus every
+- **252 canonical commands / 322 aliases**, regenerated from `strings/cmds/en.yml` plus every
   `match cmd` arm in the ten upstream plugin modules — see `docs/COMMAND_INVENTORY.md`.
 - Every command has a handler and a permission scope (`public` / `admin` / `sudo`) in
   `tgcloud/lib/dispatch.js`; `UNHANDLED_COMMANDS` is empty.
@@ -43,7 +43,7 @@ _References to `src/...` and `strings/...` point at the upstream `Beasgohan-code
   auto-delete schedules jobs, saved filters auto-reply, AFK notices fire, `/raid on` declines
   join requests, welcome/goodbye greetings render `{mention}`, `{chat}`, `{count}` with
   clean-welcome deletion.
-- Automated tests: **137 tests** (`npm test`) on real in-memory `node:sqlite`.
+- Automated tests: **145 tests** (`npm test`) on real in-memory `node:sqlite`.
 
 ## Phase 3 — Remaining External / Production Work
 | Item | Why it is not done here | Owner action |

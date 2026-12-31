@@ -194,6 +194,7 @@ export default async function handleMessage(message, ctx = {}) {
       ignored_maintenance: tr('maintenance_mode', lang),
       sudo_only: tr('sudo_only', lang),
       admin_only: tr('admin_only', lang),
+      disable_admin_only: tr('disable_admin_only', lang),
     }[action];
     if (text && api?.sendMessage) {
       try {
@@ -420,7 +421,8 @@ export default async function handleMessage(message, ctx = {}) {
     return deny('sudo_only');
   }
   if (scope === 'admin' && !isAdmin && isGroupChat(message)) {
-    return deny('admin_only');
+    // `/disable` and `/enable` have their own upstream refusal string.
+    return deny(['disable', 'enable'].includes(parsed.canonical) ? 'disable_admin_only' : 'admin_only');
   }
 
   const handler = handlerFor(parsed.canonical);

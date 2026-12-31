@@ -1,4 +1,4 @@
-# ChisaTSL — Command Inventory (251 canonical commands / 321 aliases)
+# ChisaTSL — Command Inventory (252 canonical commands / 322 aliases)
 
 _References to `src/...` and `strings/...` point at the upstream `Beasgohan-code/Multi-MusicBot` repository at commit `b12a894`._
 
@@ -36,6 +36,7 @@ means a wired dispatcher entry; the reply text for each command is rendered by
 | `/del` | — | admin | ✅ |
 | `/demote` | — | admin | ✅ |
 | `/disable` | — | admin | ✅ |
+| `/disabled` | — | admin | ✅ |
 | `/dwarn` | — | admin | ✅ |
 | `/enable` | — | admin | ✅ |
 | `/flood` | — | admin | ✅ |
@@ -314,4 +315,4 @@ means a wired dispatcher entry; the reply text for each command is rendered by
 | `/title` | — | admin | ✅ |
 | `/unblsticker` | — | admin | ✅ |
 
-**Totals:** 251 canonical commands, 321 aliases, 251 handlers wired.
+**Totals:** 252 canonical commands, 322 aliases, 252 handlers wired.

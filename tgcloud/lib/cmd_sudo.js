@@ -26,7 +26,7 @@ export async function handleSudoUsers(ctx) {
     return { ok: true, action: 'sudolist', users: await allUsers(ctx, 'sudo_users') };
   }
   const target = resolveTarget(ctx.message, ctx.args, ctx.usernameLookup);
-  if (!target) return usage(ctx.canonical, `${ctx.canonical} (reply to a user)`);
+  if (!target) return { ok: false, action: ctx.canonical, error: 'usage', usage_key: 'sudo_usage_user_id' };
   if (ctx.canonical === 'delsudo') {
     await ctx.db?.run?.('DELETE FROM sudo_users WHERE user_id = ?', [target.userId]);
     return { ok: true, action: 'delsudo', user_id: target.userId, removed: true };
@@ -46,7 +46,12 @@ export async function handleChatBlacklist(ctx) {
       : [];
     return { ok: true, action: 'blacklistedchat', chats: rows.map((r) => Number(r.chat_id)) };
   }
-  const chatId = Number(ctx.args.trim().split(/\s+/)[0]) || ctx.chatId;
+  // `sudo/mod.rs:688` — the chat id is required, never defaulted to this chat.
+  const raw = ctx.args.trim().split(/\s+/)[0] ?? '';
+  if (!/^-?\d+$/.test(raw)) {
+    return { ok: false, action: ctx.canonical, error: 'usage', usage_key: 'sudo_usage_chat_id' };
+  }
+  const chatId = Number(raw);
   if (ctx.canonical === 'whitelistchat') {
     await ctx.db?.run?.('DELETE FROM blacklisted_chats WHERE chat_id = ?', [chatId]);
     return { ok: true, action: 'whitelistchat', chat_id: chatId, blacklisted: false };
@@ -56,7 +61,17 @@ export async function handleChatBlacklist(ctx) {
      ON CONFLICT(chat_id) DO UPDATE SET reason = excluded.reason`,
     [chatId, null, ctx.userId, Date.now()],
   );
-  return { ok: true, action: 'blacklistchat', chat_id: chatId, blacklisted: true };
+  // Python parity: blacklisting also makes the bot leave that chat.
+  let left = false;
+  if (ctx.api?.leaveChat) {
+    try {
+      await ctx.api.leaveChat({ chat_id: chatId });
+      left = true;
+    } catch {
+      left = false;
+    }
+  }
+  return { ok: true, action: 'blacklistchat', chat_id: chatId, blacklisted: true, left };
 }
 
 /** `SECRET_NAME_PARTS` — secret-looking names never travel through chat. */
@@ -148,7 +163,8 @@ export async function handleGlobalPolicies(ctx) {
     return { ok: true, action: canonical, cleared: true };
   }
   const target = resolveTarget(ctx.message, args, ctx.usernameLookup);
-  if (!target) return usage(canonical, `${canonical} (reply to a user)`);
+  // `sudo/mod.rs:826` — missing target answers `sudo_usage_user_id`.
+  if (!target) return { ok: false, action: canonical, error: 'usage', usage_key: 'sudo_usage_user_id' };
   const isRemoval = canonical === 'ungban' || canonical === 'ungmute';
   if (isRemoval) {
     await ctx.db?.run?.(`DELETE FROM ${table} WHERE user_id = ?`, [target.userId]);
@@ -167,7 +183,9 @@ export async function handleBlockUsers(ctx) {
     return { ok: true, action: 'blockedusers', users: await allUsers(ctx, 'blocked_users') };
   }
   const target = resolveTarget(ctx.message, ctx.args, ctx.usernameLookup);
-  if (!target) return usage(ctx.canonical, `${ctx.canonical} (reply to a user)`);
+  if (!target) {
+    return { ok: false, action: ctx.canonical, error: 'usage', usage_key: 'sudo_usage_user_id' };
+  }
   if (ctx.canonical === 'unblock') {
     await ctx.db?.run?.('DELETE FROM blocked_users WHERE user_id = ?', [target.userId]);
     return { ok: true, action: 'unblock', user_id: target.userId, blocked: false };

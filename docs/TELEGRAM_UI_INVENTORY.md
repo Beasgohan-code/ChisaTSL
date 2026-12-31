@@ -465,6 +465,52 @@ and/or `sudo_broadcast_users` lines.
 the same situation as upstream's non-`mtproto` build — so the command answers
 `sudo_assistant_broadcast_unavailable` and sends nothing.
 
+### Sudo chat and user lists
+
+`sudo::format_id_list` renders every list as `✅ <b>{toSmallCaps(title)}</b>`
+with the id count, one `• <code>id</code>` line per sorted, deduped id, the first
+100 only and `sudo_more` for the remainder; an empty table answers the matching
+`sudo_no_*` string instead.
+
+- `/blacklistchat <chat_id>` / `/whitelistchat <chat_id>` require the id
+  (`sudo_usage_chat_id` otherwise) and answer `sudo_blacklisted_chat` (plus
+  `sudo_bot_left_chat` after a real `leaveChat`) / `sudo_whitelisted_chat`.
+- `/blacklistedchat`, `/authorized`, `/blockedusers` list
+  `sudo_title_blacklisted_chats` / `sudo_title_authorized_chats` /
+  `sudo_title_blocked_users`.
+- `/authorize` / `/unauthorize` default to the current chat and answer
+  `sudo_chat_authorized` / `sudo_chat_unauthorized`; `/block` and `/unblock`
+  answer `sudo_blocked` / `sudo_unblocked`, with `sudo_usage_user_id` when no
+  target resolves.
+
+### `/disable`, `/enable`, `/disabled`
+
+Moderator-only (`disable_admin_only`). The command name is validated
+(`disable_usage`), the bookkeeping commands are refused (`disable_locked`), and
+the reply is `disable_done` / `enable_done` or `disable_already`. `/disabled`
+lists the chat's disabled commands as `disabled_list` (`disabled_none` when
+empty). `/disabled` was missing from `lib/commands.js` and is now recognised
+(upstream only declares these three as handlers, not in `strings/cmds/en.yml`).
+
+### `/blacklistmode`, `/blstickermode`
+
+`manage::handle_mode` — no argument prints `manage_mode_status` with the command
+name, current mode and `delete | mute | kick | ban`; a listed value saves and
+answers `manage_mode_set`; anything else answers `manage_usage_mode` inside
+`manage_usage`.
+
+### `/botperms`, `/channelplay`, `/identify`, `/dj`, `/djauto`
+
+`/botperms` prints `<b>Current bot membership and permissions</b>` with a
+`<pre>` JSON snapshot of the bot's member record, or
+`Bot permissions could not be fetched.` `/channelplay` follows
+`play::handle_channelplay`: `channelplay_admin_only`, `cplay_7` for `disable`,
+`channelplay_not_channel`, `channelplay_no_access`,
+`channelplay_save_failed`, `channelplay_linked` and the `cplay_1` usage text.
+Upstream declares `IDENTIFY_COMMAND`/`DJ_COMMAND`/`DJAUTO_COMMAND` without a
+handler, so `/identify` reports the queue head (`queue_2` when nothing is
+queued) and `/dj`/`/djauto` report the control-plane state.
+
 ## 15. Activity cards (log channel)
 
 `logger.js` ports `event_card` variants verbatim: `#New_Start`/`#New_User`

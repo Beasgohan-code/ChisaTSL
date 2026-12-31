@@ -74,10 +74,29 @@ export async function handleKickme(ctx) {
 
 export async function handleReport(ctx) {
   if (ctx.canonical === 'reports') {
-    const rows = ctx.db?.all
-      ? await ctx.db.all('SELECT value FROM chat_settings WHERE chat_id = ? AND key = ?', [ctx.chatId, 'reports_enabled'])
-      : [];
-    return { ok: true, action: 'reports', enabled: (rows[0]?.value ?? '1') === '1' };
+    // `manage::handle_toggle(..., "reports", ...)`: no argument is a status read.
+    const raw = ctx.args.trim().toLowerCase();
+    const requested = ['on', 'enable', 'enabled', 'true', 'yes', '1'].includes(raw)
+      ? true
+      : ['off', 'disable', 'disabled', 'false', 'no', '0'].includes(raw) ? false : null;
+    if (requested === null) {
+      const row = ctx.db?.get
+        ? await ctx.db.get('SELECT value FROM chat_settings WHERE chat_id = ? AND key = ?', [ctx.chatId, 'reports_enabled'])
+        : null;
+      return {
+        ok: true,
+        action: 'reports',
+        state: 'status',
+        enabled: (row?.value ?? '1') === '1',
+        report_chat: Number(row?.value_chat ?? ctx.chatId) || ctx.chatId,
+      };
+    }
+    await ctx.db?.run?.(
+      `INSERT INTO chat_settings (chat_id, key, value, updated_at) VALUES (?, 'reports_enabled', ?, ?)
+       ON CONFLICT(chat_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      [ctx.chatId, requested ? '1' : '0', Date.now()],
+    );
+    return { ok: true, action: 'reports', state: 'set', enabled: requested };
   }
   const admins = ctx.api?.getChatAdministrators
     ? await ctx.api.getChatAdministrators({ chat_id: ctx.chatId })
@@ -126,11 +145,21 @@ export async function handlePrivacy(ctx) {
 }
 
 export async function handleBotPerms(ctx) {
+  // `manage/mod.rs:2398` — the current membership/permission snapshot as JSON.
   const me = ctx.api?.getMe ? await ctx.api.getMe() : null;
   const member = ctx.api?.getChatMember
-    ? await ctx.api.getChatMember({ chat_id: ctx.chatId, user_id: me?.id ?? 0 })
+    ? await ctx.api.getChatMember({ chat_id: ctx.chatId, user_id: me?.id ?? 0 }).catch(() => null)
     : null;
-  return { ok: true, action: 'botperms', status: member?.status ?? 'unknown', bot_id: me?.id ?? null };
+  if (!member) {
+    return { ok: false, action: 'botperms', text: 'Bot permissions could not be fetched.' };
+  }
+  return {
+    ok: true,
+    action: 'botperms',
+    status: member.status ?? 'unknown',
+    bot_id: me?.id ?? null,
+    member,
+  };
 }
 
 export async function handleAdminCache(ctx) {
