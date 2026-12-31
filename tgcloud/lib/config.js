@@ -24,6 +24,7 @@ export const CONFIG_DEFAULTS = Object.freeze({
   SUPPORT_GROUP: 'https://t.me/ChisaSupport',
   SUPPORT_CHANNEL: 'https://t.me/ChisaUpdates',
   PREMIUM_EMOJIS: 'true',
+  GITHUB_REPO: 'https://github.com/Beasgohan-code/Multi-MusicBot',
 });
 
 function envValue(key) {

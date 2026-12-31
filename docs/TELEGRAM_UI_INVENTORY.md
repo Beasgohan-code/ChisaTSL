@@ -369,6 +369,23 @@ runtime supplies `botId`), and only then persists `raid`. `/joinrequest` stays a
 - handlers that already send (e.g. `ping`, `stats`, `/settings`, moderation `say()`)
   are left untouched — the renderer only fires when a handler stayed silent.
 
+### Release check (`/update`, `/gitpull`, `/up`)
+
+`sudo::do_gitpull` is a **check**, never an install or a restart. `GITHUB_REPO`
+resolves through `sudo_vars` → env → the upstream default
+(`https://github.com/Beasgohan-code/Multi-MusicBot`) and is normalised by
+`githubReleaseRepo` (bare `owner/repo` only, no credentials, ports, queries or
+fragments). `GET https://api.github.com/repos/<repo>/releases/latest` is called
+with a 15 s timeout, `redirect: 'error'`, `Accept: application/vnd.github+json`
+and the `Chisa-ReleaseCheck/1.0` user agent.
+
+A release answers `ℹ️ sudo_release_status` (name, tag, published date, a tag link
+built with `githubReleasePage`, current build) plus a `Repository:` footer, and
+every failure keeps upstream's wording — invalid repo, checker unavailable,
+lookup failed/timed out, no published release, rate limit vs. 403 vs. other
+refusals, invalid release response, missing/invalid tag, invalid link metadata.
+None of them restart anything.
+
 ### Broadcast family
 
 `/broadcast` and `/gcast` share `sudo::do_broadcast`. Flags may appear anywhere as

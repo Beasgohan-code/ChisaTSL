@@ -6,7 +6,7 @@ Every feature from `Beasgohan-code/Multi-MusicBot` (`b12a894`, branch `arena/2a8
 
 Status Legend: **Working** | **Partially working** | **Broken** | **Missing** | **Unverified**
 
-Evidence for every row below comes from `node --test tests/*.test.mjs` (115 tests) on real `node:sqlite`, plus `node scripts/audit_replies.mjs` (502 dispatches, 0 silent). Anything that needs a live bot token, a live voice chat or FFmpeg is labelled **Unverified** — it has never been run against Telegram from this sandbox.
+Evidence for every row below comes from `node --test tests/*.test.mjs` (121 tests) on real `node:sqlite`, plus `node scripts/audit_replies.mjs` (502 dispatches, 0 silent). Anything that needs a live bot token, a live voice chat or FFmpeg is labelled **Unverified** — it has never been run against Telegram from this sandbox.
 
 ## 1. Command surface
 
@@ -57,7 +57,7 @@ Per-command tables (scope + aliases + handler) live in `docs/COMMAND_INVENTORY.m
 | AFK | `afk`, `.afk`, `brb`, `off`, `on` | `src/utils/afk.rs` | **Working** | `lib/cmd_guardian_extra.js` + `afk_state` |
 | Tagging | `tagall`/`all`/`@all`/`mentionall`/`admintag`/`tagoff`/`tagstatus`/`settag`/`canceltag` | `src/utils/tag_sessions.rs` | **Working** (50-user cap per batch) | `lib/cmd_settings.js` |
 | Global Actions | `gban`/`ungban`/`gbanned`/`gmute`/`ungmute`/`gmuted`/`ungmuteall`/`ungbanall`/`globalactions`/`globalstatus` | `src/plugins/global_actions.rs` | **Working** | `lib/cmd_sudo.js` + `global_bans`/`global_mutes` |
-| Sudo Layer | `addsudo`/`delsudo`/`sudolist`/`broadcast` (`-pin`/`-pinloud`/`-user`/`-assistant`/`-nobot`, 500-target caps, pinned counts, assistant-unavailable refusal)/`blacklistchat`/`whitelistchat`/`blacklistedchat`/`maintenance`/`block`/`unblock`/`blockedusers`/`set_var`/`get_var`/`del_var` | `src/plugins/sudo/mod.rs` | **Working** | `lib/cmd_sudo.js` |
+| Sudo Layer | `addsudo`/`delsudo`/`sudolist`/`update`+`gitpull`+`up` (release check, never restarts)/`broadcast` (`-pin`/`-pinloud`/`-user`/`-assistant`/`-nobot`, 500-target caps, pinned counts, assistant-unavailable refusal)/`blacklistchat`/`whitelistchat`/`blacklistedchat`/`maintenance`/`block`/`unblock`/`blockedusers`/`set_var`/`get_var`/`del_var` | `src/plugins/sudo/mod.rs` | **Working** | `lib/cmd_sudo.js` |
 | Sudo Layer | `update`/`gitpull`/`up`/`restart`/`reboot`/`get_log`/`usage`/`speedtest`/`autoend`/`activevc`/`activevideo`/`ac` | `src/plugins/sudo/mod.rs` | **Working** (delegated to the runtime — an isolate cannot restart a bot process) | `lib/cmd_sudo.js` (`runtime.*` jobs) |
 | Tools | `id`/`info`/`admins`/`staff`/`bots`/`pinned`/`invitelink`/`report`/`reports`/`connect`/`disconnect`/`connection`/`privacy`/`botperms`/`admincache`/`abuse`/`abusestats`/`title`/`setgtitle`/`setdescription` | `src/plugins/manage/mod.rs`, `tools/mod.rs` | **Working** | `lib/cmd_core.js`, `lib/cmd_settings.js` |
 | Tools | `setgpic`/`delgpic` | `src/plugins/manage/mod.rs` | **Working** (largest replied photo validated in-isolate, bytes uploaded by the media worker — `setChatPhoto` refuses a reused `file_id`) | `lib/cmd_media.js` (`runtime.media_upload`, kinds `set_chat_photo`/`delete_chat_photo`) |

@@ -691,6 +691,27 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
       return { text: trf('manage_tagall_note', lang, [escapeHtml(String(r.tag ?? ''))]) };
     case 'maintenance':
       return { text: trf('sudo_toggle_set', lang, ['MAINTENANCE', ON_OFF(r.enabled, lang), '']) };
+    case 'update': {
+      // `do_gitpull`: a release *check*, never an install or a restart.
+      if (r.state === 'release') {
+        const published = r.published ? ` · ${escapeHtml(r.published)}` : '';
+        const body = trf('sudo_release_status', lang, [
+          escapeHtml(String(r.name ?? '')),
+          escapeHtml(String(r.tag ?? '')),
+          published,
+          escapeHtml(String(r.url ?? '')),
+          escapeHtml(String(r.version ?? '')),
+        ]);
+        return {
+          text: `${pe('INFO')} ${body}\n\nRepository: <code>${escapeHtml(String(r.repo ?? ''))}</code>`,
+        };
+      }
+      if (typeof r.text === 'string' && r.text.trim()) {
+        const repo = r.repo ? `\n\nRepository: ${escapeHtml(String(r.repo))}\nReleases: https://github.com/${escapeHtml(String(r.repo))}/releases` : '';
+        return { text: `${r.text}${repo}` };
+      }
+      return { text: tr('general_2', lang) };
+    }
     case 'broadcast': {
       // `do_broadcast` renders and sends its own summary; these are the early
       // exits that never fan out.
@@ -763,6 +784,9 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
     default:
       break;
   }
+
+  // `/restart` answers `sudo_restarting` before the worker takes over.
+  if (canonical === 'restart') return { text: tr('sudo_restarting', lang) };
 
   // Commands forwarded to the persistent voice runtime.
   if (RUNTIME_COMMANDS[canonical]) {

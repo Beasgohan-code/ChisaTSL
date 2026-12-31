@@ -6,6 +6,7 @@
 import { usage, resolveTarget, escapeHtmlText } from './cmd_helpers.js';
 import { tr, trf } from './i18n.js';
 import { pe } from './premium_emoji.js';
+import { configWithDefault } from './config.js';
 
 async function say(ctx, text) {
   if (ctx.api?.sendMessage) {
@@ -359,12 +360,126 @@ export async function handleBroadcast(ctx) {
   };
 }
 
+/**
+ * `config::github_release_repo` — accepts `owner/repo` or a public
+ * `https://github.com/owner/repo` URL, never credentials, ports, queries or
+ * fragments, and always returns the bare `owner/repo` slug.
+ */
+export function githubReleaseRepo(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw) return null;
+  let path = raw;
+  if (raw.includes('://')) {
+    let url;
+    try {
+      url = new URL(raw);
+    } catch {
+      return null;
+    }
+    if (url.protocol !== 'https:' || url.hostname !== 'github.com') return null;
+    if (url.username || url.password || url.port || url.search || url.hash) return null;
+    path = url.pathname.replace(/^\/+|\/+$/g, '');
+  } else {
+    path = raw.replace(/\/+$/, '');
+  }
+  const parts = path.split('/');
+  if (parts.length !== 2) return null;
+  const owner = parts[0];
+  const repo = parts[1].replace(/\.git$/, '');
+  if (!owner || owner.length > 39 || !/^[A-Za-z0-9-]+$/.test(owner)) return null;
+  if (!repo || repo.length > 100 || repo === '.' || repo === '..' || !/^[A-Za-z0-9._-]+$/.test(repo)) return null;
+  return `${owner}/${repo}`;
+}
+
+/** `config::github_release_page` — the tag stays a single path segment of the repo. */
+export function githubReleasePage(repo, tag) {
+  const slug = githubReleaseRepo(repo);
+  const value = String(tag ?? '');
+  if (!slug) return null;
+  if (!value.trim() || value.length > 128 || value === '.' || value === '..') return null;
+  if (/[\u0000-\u001f\u007f]/.test(value)) return null;
+  return `https://github.com/${slug}/releases/tag/${encodeURIComponent(value)}`;
+}
+
+/** Upstream's exact wording for a refused release lookup. */
+export function releaseFailureMessage(status, remaining) {
+  if (status === 429 || (status === 403 && remaining === '0')) {
+    return 'GitHub API rate limit reached. Wait before checking again, or inspect your repository\'s releases page manually. Source deployment is independent of this check. No automatic retry or restart was performed.';
+  }
+  if (status === 403) {
+    return 'GitHub API returned 403 Forbidden. Repository access or hosting/IP policy may be blocking the request; the cause is not confirmed. Inspect your repository\'s releases page or deploy through your host. No automatic retry or restart was performed.';
+  }
+  return 'GitHub refused the release check. Inspect your repository\'s releases page or deploy through your host. No automatic retry or restart was performed.';
+}
+
+/**
+ * `/update`, `/gitpull`, `/up` — `sudo::do_gitpull` (`sudo/mod.rs:433`). This is a
+ * release *check*: it never installs anything and never restarts the bot.
+ */
+export async function handleReleaseCheck(ctx) {
+  const configured = await configWithDefault(ctx.db, 'GITHUB_REPO');
+  const repo = githubReleaseRepo(configured);
+  if (!repo) {
+    return {
+      ok: false,
+      action: 'update',
+      state: 'invalid_repo',
+      text: 'Invalid GITHUB_REPO. Use owner/repo or a public https://github.com/owner/repo URL without credentials or query parameters. No restart was performed.',
+    };
+  }
+  const url = `https://api.github.com/repos/${repo}/releases/latest`;
+  const fail = (text) => ({ ok: false, action: 'update', state: 'unavailable', repo, text });
+  if (typeof fetch !== 'function') {
+    return fail('Release checker unavailable. No restart was performed.');
+  }
+  let response;
+  try {
+    response = await fetch(url, {
+      headers: { accept: 'application/vnd.github+json', 'user-agent': 'Chisa-ReleaseCheck/1.0' },
+      redirect: 'error',
+      signal: typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(15000) : undefined,
+    });
+  } catch {
+    return fail('Release lookup failed or timed out. No restart was performed.');
+  }
+  if (response.status === 404) {
+    return fail('No accessible published release found for the configured repository. Deploy from your source branch if it has no release. No restart was performed.');
+  }
+  if (!response.ok) {
+    return fail(releaseFailureMessage(response.status, response.headers?.get?.('x-ratelimit-remaining') ?? null));
+  }
+  let body;
+  try {
+    body = await response.json();
+  } catch {
+    return fail('Invalid release response. No restart was performed.');
+  }
+  const tag = typeof body?.tag_name === 'string' ? body.tag_name : '';
+  if (!tag || tag.length > 128) {
+    return fail('Release tag missing or invalid. No restart was performed.');
+  }
+  const releaseUrl = githubReleasePage(repo, tag);
+  if (!releaseUrl) {
+    return fail('Release link metadata is invalid. No restart was performed.');
+  }
+  return {
+    ok: true,
+    action: 'update',
+    state: 'release',
+    repo,
+    tag: tag.slice(0, 128),
+    name: String(body?.name ?? tag).slice(0, 160),
+    published: String(body?.published_at ?? '').slice(0, 40),
+    url: releaseUrl,
+    version: ctx.version ?? '1.0.0',
+  };
+}
+
 export async function handleRuntimeAdmin(ctx) {
   // Commands that need the persistent Rust voice runtime rather than an isolate.
   const map = {
     reboot: 'runtime.reboot',
     restart: 'runtime.restart',
-    update: 'runtime.update',
     get_log: 'runtime.logs',
     usage: 'runtime.usage',
     speedtest: 'runtime.speedtest',
@@ -438,9 +553,9 @@ export const SUDO_COMMANDS = Object.freeze({
   authorized: handleAuthorizedChats,
   maintenance: handleMaintenance,
   broadcast: handleBroadcast,
+  update: handleReleaseCheck,
   reboot: handleRuntimeAdmin,
   restart: handleRuntimeAdmin,
-  update: handleRuntimeAdmin,
   get_log: handleRuntimeAdmin,
   usage: handleRuntimeAdmin,
   speedtest: handleRuntimeAdmin,
