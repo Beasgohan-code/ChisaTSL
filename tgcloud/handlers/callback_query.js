@@ -1074,8 +1074,9 @@ export default async function handleCallbackQuery(query, ctx = {}) {
 
   // `PanelMarkup <vidid>|<chat>` → 3-page controls menu, page 0.
   if (data.startsWith('PanelMarkup ')) {
-    const [vidid, chatRaw] = data.slice('PanelMarkup '.length).split('|');
-    const targetChatId = Number(chatRaw) || chatId;
+    // `admins/mod.rs:573` — the embedded chat id is ignored.
+    const [vidid] = data.slice('PanelMarkup '.length).split('|');
+    const targetChatId = chatId;
     const session = db?.get
       ? await db.get('SELECT status FROM playback_sessions WHERE chat_id = ?', [targetChatId])
       : null;
@@ -1092,18 +1093,21 @@ export default async function handleCallbackQuery(query, ctx = {}) {
 
   // `MainMarkup <vidid>|<chat>` → back to the main player.
   if (data.startsWith('MainMarkup ')) {
-    const [vidid, chatRaw] = data.slice('MainMarkup '.length).split('|');
-    const targetChatId = Number(chatRaw) || chatId;
+    // `admins/mod.rs:585` — the embedded chat id is ignored.
+    const [vidid] = data.slice('MainMarkup '.length).split('|');
+    const targetChatId = chatId;
     await rerenderPlayer(vidid, targetChatId);
     await answer();
     return { ok: true, action: 'MainMarkup', vidid };
   }
 
   if (data.startsWith('Pages Back|') || data.startsWith('Pages Forw|')) {
+    // `admins/mod.rs:596` — `(cur + 2) % 3` back, `(cur + 1) % 3` forward, and
+    // the panel's chat is authoritative.
     const forward = data.startsWith('Pages Forw|');
-    const [, pageRaw, vidid, chatRaw] = data.split('|');
-    const targetChatId = Number(chatRaw) || chatId;
-    const page = (Number(pageRaw) || 0) + (forward ? 1 : -1);
+    const [, pageRaw, vidid] = data.split('|');
+    const targetChatId = chatId;
+    const page = (((Number(pageRaw) || 0) + (forward ? 1 : 2)) % 3);
     const session = db?.get
       ? await db.get('SELECT status FROM playback_sessions WHERE chat_id = ?', [targetChatId])
       : null;
@@ -1115,7 +1119,7 @@ export default async function handleCallbackQuery(query, ctx = {}) {
     });
     await editMarkup(markup);
     await answer();
-    return { ok: true, action: forward ? 'Pages Forw' : 'Pages Back', page: ((page % 3) + 3) % 3, vidid };
+    return { ok: true, action: forward ? 'Pages Forw' : 'Pages Back', page, vidid };
   }
 
   if (data.startsWith('GetSuggestions|')) {

@@ -465,6 +465,15 @@ and/or `sudo_broadcast_users` lines.
 the same situation as upstream's non-`mtproto` build — so the command answers
 `sudo_assistant_broadcast_unavailable` and sends nothing.
 
+### Control-menu paging (`PanelMarkup`, `MainMarkup`, `Pages Back|…`, `Pages Forw|…`)
+
+`PanelMarkup <vidid>|<chat>` opens the three-page control menu at page 0 and
+`MainMarkup <vidid>|<chat>` returns to the transport view. `Pages Forw|c|vidid|chat`
+lands on `(c + 1) % 3` and `Pages Back|c|vidid|chat` on `(c + 2) % 3`, and the
+keyboard's own nav row is re-stamped with the new page (`ᴘʀᴇᴠ` / `ʙᴀᴄᴋ` →
+`MainMarkup` / `ɴᴇxᴛ`). All three ignore the chat id carried in the callback
+data — the panel's chat is authoritative (`admins/mod.rs:573-615`).
+
 ### Now-playing panel transport (`ADMIN <action>|<chat_id>`)
 
 The panel's transport row is `admins/mod.rs:677`. The embedded chat id is
