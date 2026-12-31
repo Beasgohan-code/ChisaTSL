@@ -186,8 +186,13 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
     case 'cplay':
     case 'cplayforce':
     case 'cstream':
-    case 'cstreamforce':
+    case 'cstreamforce': {
+      // `play/mod.rs:256-296` refusals run before the job is queued.
+      if (r.state === 'force_admin_only') return { text: tr('force_play_admin_only', lang) };
+      if (r.state === 'admins_only') return { text: tr('play_admins_only', lang) };
+      if (r.state === 'videomode_disabled') return { text: tr('videomode_disabled_play', lang) };
       return { text: tr('play_1', lang) };
+    }
     case 'pause':
       // `admins/mod.rs:101` — `admin_1` when already paused, else `admin_2`.
       return {

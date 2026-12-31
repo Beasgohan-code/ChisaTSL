@@ -359,6 +359,13 @@ runtime supplies `botId`), and only then persists `raid`. `/joinrequest` stays a
   `video_limit_status` (`video_limit_off` / `video_limit_minutes`),
   `video_limit_set` and `video_limit_disabled`; both settings live at `chat_id 0`
   so they apply to every group, exactly like upstream;
+- the play family (`/play`, `/playforce`, `/vplay`, `/cvplay`, `/cplay*`, `/stream*`)
+  runs `play::handle_play`'s gates before queueing a `runtime.play` job: a force
+  play without playback control answers `force_play_admin_only`, `playtype_everyone
+  = 0` limits members to playback control (`play_admins_only`), and a video
+  variant answers `videomode_disabled_play` when the global (`chat_id 0`) or
+  per-chat `videomode` switch is off. `cvplay`/`cvplayforce` are recognised as
+  video (`media_mode: 'video'`), not audio;
 - the sudo var family answers `sudo_usage_var`, `sudo_secret_var`, `sudo_var_value`,
   `sudo_var_not_set`, `sudo_var_set`, `sudo_var_deleted` and `sudo_var_was_not_set`
   with the `CHECK_CIRCLE` prefix upstream uses;

@@ -17,11 +17,25 @@ import {
 
 const PLAY_FAMILY = new Set(['play', 'playforce', 'cplay', 'cplayforce', 'stream', 'cstream', 'streamforce', 'cstreamforce']);
 
-function mediaMode(canonical, raw) {
-  if (/^v/.test(raw) || canonical.includes('video')) return 'video';
+export function mediaModeFor(canonical, raw) {
+  // `vplay`, `vplayforce`, `cvplay`, `cvplayforce`, `videoplay` are the video
+  // variants — the leading `c` is the channel flag, so check both prefixes.
+  if (/^c?v/.test(raw) || canonical.includes('video')) return 'video';
   return 'audio';
 }
 
+/**
+ * `play::handle_play` permission gates (`play/mod.rs:256-296`):
+ *
+ * 1. a force play needs playback control (`force_play_admin_only`),
+ * 2. otherwise `playtype_everyone = 0` limits play to playback control
+ *    (`play_admins_only`),
+ * 3. video play obeys the global/per-chat `videomode` switch
+ *    (`videomode_disabled_play`).
+ *
+ * They run before the job is queued, so a refused request never reaches the
+ * runtime.
+ */
 export async function handlePlayFamily(ctx) {
   const { canonical, raw, args } = ctx;
   if (!args && !ctx.message?.reply_to_message) {
@@ -32,11 +46,30 @@ export async function handlePlayFamily(ctx) {
       expected: canonical.includes('stream') ? 'stream <query>' : 'play <query>',
     };
   }
+  const force = canonical.includes('force');
+  const mode = mediaModeFor(canonical, raw);
+  const controls = await canControlPlayback(ctx);
+
+  if (force && !controls) {
+    return { ok: false, action: 'queued_play', state: 'force_admin_only', canonical, error: 'admin_only' };
+  }
+  if (!controls) {
+    const playtype = ctx.db?.get
+      ? await ctx.db.get("SELECT value FROM chat_settings WHERE chat_id = ? AND key = 'playtype_everyone'", [ctx.chatId])
+      : null;
+    if (String(playtype?.value ?? '1') !== '1') {
+      return { ok: false, action: 'queued_play', state: 'admins_only', canonical, error: 'admin_only' };
+    }
+  }
+  if (mode === 'video' && !(await videoModeAllowed(ctx))) {
+    return { ok: false, action: 'queued_play', state: 'videomode_disabled', canonical };
+  }
+
   const job = await ctx.enqueueJob('runtime.play', {
     command: raw,
     query: args,
-    media_mode: mediaMode(canonical, raw),
-    force: canonical.includes('force'),
+    media_mode: mode,
+    force,
     channel: canonical.startsWith('c'),
     streaming: canonical.includes('stream'),
   });
@@ -46,9 +79,20 @@ export async function handlePlayFamily(ctx) {
     canonical,
     job_id: job.job_id,
     query: args,
-    force: canonical.includes('force'),
-    media_mode: mediaMode(canonical, raw),
+    force,
+    media_mode: mode,
   };
+}
+
+/** `play::video_mode_allowed` — global (chat 0) and per-chat `videomode` must both be on. */
+async function videoModeAllowed(ctx) {
+  const read = async (chat, fallback) => {
+    const row = ctx.db?.get
+      ? await ctx.db.get('SELECT value FROM chat_settings WHERE chat_id = ? AND key = ?', [chat, 'videomode'])
+      : null;
+    return String(row?.value ?? fallback) !== 'false';
+  };
+  return (await read(0, 'true')) && (await read(ctx.chatId, 'true'));
 }
 
 /**
