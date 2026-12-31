@@ -248,6 +248,7 @@ export const COMMAND_ALIASES = Object.freeze({
   'unwarn': 'unwarn',
   'gitpull': 'update', 'up': 'update', 'update': 'update',
   'errors': 'errors', 'errorlogs': 'errors', 'err': 'errors',
+  'env': 'env', 'envs': 'env',
   'usage': 'usage',
   'cmute': 'vcmute', 'vcmute': 'vcmute',
   'cunmute': 'vcunmute', 'vcunmute': 'vcunmute',
@@ -289,6 +290,7 @@ export const SUDO_ONLY_COMMANDS = Object.freeze(new Set([
   'ungmuteall', 'ungbanall', 'globalactions', 'globalstatus', 'authorize',
   'unauthorize', 'authorized', 'block', 'unblock', 'blockedusers', 'logger',
   'speedtest', 'autoend', 'usage', 'activevc', 'activevideo', 'ac', 'errors',
+  'env',
   // `play::handle_video_limit_command` is owner-or-sudo only upstream.
   'videomode', 'set_video_limit',
 ]));

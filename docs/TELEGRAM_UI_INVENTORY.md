@@ -5,8 +5,8 @@ point at the upstream `Beasgohan-code/Multi-MusicBot` repository at commit `b12a
 not at this repo. Everything below is implemented in `tgcloud/` and covered by
 `npm test`._
 
-Last verified: 40 tests green (`npm test`), `node scripts/audit_replies.mjs` →
-**508/508 dispatches answered, 0 silent, 0 errors**.
+Last verified: 274 tests green (`npm test`), `node scripts/audit_replies.mjs` →
+**510/510 dispatches answered, 0 silent, 0 errors**.
 
 ## 1. String catalogue (all 50 locales)
 
@@ -693,6 +693,37 @@ through `redactSecrets` (`token=…`, `api_key=…`, `"key":"…"` in JSON,
   is written.
 - The cards are English, like the source bot (its `/errors` is English-only);
   the rest of the catalogue stays localised.
+
+### Effective configuration (`/env`) — the read-only half of File-Sharing-Bot-Serverless' `/env`
+
+The source bot's `/env` dumps its whole config module, secrets included; that is
+the one part of it that must not be ported line for line. `/env` (`envs`, sudo
+only) instead prints the **allowlist** from `lib/config.js`
+(`ENV_SNAPSHOT_KEYS`: the ten media/config knobs plus `ERROR_LOG_CHANNEL` and
+`OWNER_ID`) with the value that actually wins and where it came from:
+
+```
+🧩 Effective configuration
+chat = /set_var · env = deploy environment · default = upstream
+• START_IMG_URL · chat · https://cdn.example/start.jpg
+• START_VIDEO_URL · default · https://files.catbox.moe/m4i9nv.mp4
+• ERROR_LOG_CHANNEL · unset
+…
+Secrets are never listed: names containing TOKEN/KEY/SECRET/SESSION are refused
+by /get_var too. Change a value with /set_var KEY value; values clip at 96
+characters.
+```
+
+- Resolution order is the same one `configValue` uses everywhere
+  (`sudo_vars` → `process.env` → `CONFIG_DEFAULTS`), so the card can never
+  disagree with the bot's behaviour.
+- Nothing outside the allowlist is printed, so a platform variable such as
+  `SUPABASE_SERVICE_KEY` or `RUNTIME_SHARED_SECRET` can never be echoed;
+  secret-looking names are filtered from the card a second time before rendering.
+- Values are HTML-escaped and clipped at 96 characters; a key with no value
+  prints `<i>unset</i>` rather than an invented default.
+- Read-only by construction: there is no `/env set`, because `/set_var` already
+  exists and validates names.
 
 ### Owner tier (`OWNER_ID`)
 

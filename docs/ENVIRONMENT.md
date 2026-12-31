@@ -96,6 +96,13 @@ commands and every other sudo command still works; the owner does not need a
 `sudo_users` row. Unset (the default) leaves the tier inert and treats the sudo
 list as the owner set.
 
+`/env` (alias `envs`, owner/sudo) is the read-only view of the same chain: it
+prints an allowlist (`ENV_SNAPSHOT_KEYS` in `tgcloud/lib/config.js` — the media
+and config knobs plus `ERROR_LOG_CHANNEL` and `OWNER_ID`) with the value that
+actually wins and whether it came from chat, the environment or the upstream
+default. Values clip at 96 characters, and nothing outside the allowlist is ever
+printed, so a platform secret in the environment cannot be echoed back.
+
 Var names are 1–64 ASCII alphanumerics/underscores and are stored upper-cased
 (`Database::set_var` upstream). Names containing `TOKEN`, `KEY`, `SECRET`,
 `PASSWORD`, `PASSWD`, `SESSION`, `URI`, `HASH`, `AUTH`, `PRIVATE`, `CREDENTIAL`,
@@ -143,8 +150,8 @@ These are **not required** for the bot to run:
 ## 5. Verifying configuration
 
 ```bash
-npm test                        # 267 tests, no network, no secrets
-node scripts/audit_replies.mjs   # 508 dispatches → answered/silent/errors
+npm test                        # 274 tests, no network, no secrets
+node scripts/audit_replies.mjs   # 510 dispatches → answered/silent/errors
 npx tgcloud diff                # shows exactly what will deploy
 curl https://<deployment>/health # { ok: true, playback: "not_checked" }
 ```

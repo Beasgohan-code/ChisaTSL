@@ -102,3 +102,57 @@ export async function mediaSource(db, kind) {
   }[kind];
   return key ? configWithDefault(db, key) : null;
 }
+
+/**
+ * Keys `/env` reports. Deliberately an allowlist: the command describes the
+ * knobs an operator tunes from chat, never everything the platform happens to
+ * export, so a stray `SUPABASE_KEY` in the environment can never be echoed back.
+ * `ERROR_LOG_CHANNEL` and `OWNER_ID` have no upstream default but are resolved
+ * through the same chain, so they belong in the same card.
+ */
+export const ENV_SNAPSHOT_KEYS = Object.freeze([
+  ...Object.keys(CONFIG_DEFAULTS),
+  'ERROR_LOG_CHANNEL',
+  'OWNER_ID',
+]);
+
+/** Longest value `/env` prints before clipping (`…`). */
+export const ENV_VALUE_MAX = 96;
+
+/**
+ * Effective value for `key` plus where it came from:
+ * `chat` (a `/set_var` row), `env` (the deploy-time environment),
+ * `default` (the upstream constant) or `unset`.
+ */
+export async function envEntry(db, key) {
+  const name = String(key ?? '').toUpperCase();
+  if (db?.get) {
+    const row = await db.get(
+      'SELECT value FROM sudo_vars WHERE key = ? COLLATE NOCASE ORDER BY updated_at DESC LIMIT 1',
+      [name],
+    );
+    if (row?.value !== undefined && row?.value !== null && String(row.value) !== '') {
+      return { key: name, value: String(row.value), source: 'chat' };
+    }
+  }
+  const fromEnv = envValue(name);
+  if (fromEnv !== undefined) return { key: name, value: fromEnv, source: 'env' };
+  if (CONFIG_DEFAULTS[name] !== undefined) {
+    return { key: name, value: String(CONFIG_DEFAULTS[name]), source: 'default' };
+  }
+  return { key: name, value: null, source: 'unset' };
+}
+
+/** Every allowlisted key, in declaration order. */
+export async function envSnapshot(db, keys = ENV_SNAPSHOT_KEYS) {
+  const out = [];
+  for (const key of keys) out.push(await envEntry(db, key));
+  return out;
+}
+
+/** Clip a value for a one-line card; `null` stays `null`. */
+export function clipEnvValue(value, max = ENV_VALUE_MAX) {
+  if (value === null || value === undefined) return null;
+  const text = String(value);
+  return text.length > max ? `${text.slice(0, Math.max(0, max - 1))}…` : text;
+}

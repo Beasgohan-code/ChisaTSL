@@ -32,8 +32,8 @@ npx tgcloud push
 4. Verify locally before pushing (no network, no secrets):
 
 ```bash
-npm test                         # 267 tests on real in-memory node:sqlite
-node scripts/audit_replies.mjs   # 508 dispatches: answered/silent/errors
+npm test                         # 274 tests on real in-memory node:sqlite
+node scripts/audit_replies.mjs   # 510 dispatches: answered/silent/errors
 ```
 
 5. Smoke-test a handler in the cloud:

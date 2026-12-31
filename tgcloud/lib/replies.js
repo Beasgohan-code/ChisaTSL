@@ -818,6 +818,9 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
       if (r.error === 'usage') return { text: 'Usage: <code>/errors [page]</code> or <code>/errors channel &lt;chat_id&gt;</code>' };
       return { text: r.text, markup: r.markup };
     }
+    // `/env` — the effective-configuration card (`lib/config.js` allowlist).
+    case 'env':
+      return { text: r.text };
     case 'globalactions':
       return { text: trf('manage_list_header', lang, ['Global actions', `${r.gbanned ?? 0} bans · ${r.gmuted ?? 0} mutes`]) };
     case 'globalstatus': {

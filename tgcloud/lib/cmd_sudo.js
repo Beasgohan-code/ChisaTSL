@@ -6,7 +6,9 @@
 import { usage, resolveTarget, escapeHtmlText } from './cmd_helpers.js';
 import { tr, trf } from './i18n.js';
 import { pe } from './premium_emoji.js';
-import { configWithDefault, ownerIds } from './config.js';
+import {
+  configWithDefault, ownerIds, envSnapshot, clipEnvValue, ENV_VALUE_MAX,
+} from './config.js';
 import { errorListCard, setErrorLogChannel } from './error_log.js';
 
 async function say(ctx, text) {
@@ -352,6 +354,43 @@ export async function handleErrors(ctx) {
   const page = Math.max(0, (Number.parseInt(args, 10) || 1) - 1);
   const card = await errorListCard(ctx.db, page);
   return { ok: true, action: 'errors', ...card };
+}
+
+/**
+ * `/env` — the effective configuration card.
+ *
+ * Upstream reads everything from the process environment, so nothing in the bot
+ * could tell a self-hoster *which* value won. The isolate resolves each key from
+ * `sudo_vars` → `process.env` → the upstream default, and this card prints the
+ * winner plus its origin. Read-only by construction: it only reports the
+ * allowlist in `lib/config.js`, refuses secret-looking names, and never echoes
+ * a value it was not asked about — the File-Sharing-Bot-Serverless `/env` dump
+ * is exactly the command that should not be ported line for line.
+ */
+export async function handleEnv(ctx) {
+  const entries = (await envSnapshot(ctx.db))
+    .filter((entry) => !isSecretVarName(entry.key));
+  const lines = entries.map((entry) => {
+    const value = clipEnvValue(entry.value);
+    // Nothing configured: one `unset` reads better than `unset · unset`.
+    if (value === null) return `• <code>${entry.key}</code> · <i>unset</i>`;
+    return `• <code>${entry.key}</code> · <i>${entry.source}</i> · <code>${escapeHtmlText(value)}</code>`;
+  });
+  const text = [
+    '🧩 <b>Effective configuration</b>',
+    '<i>chat</i> = <code>/set_var</code> · <i>env</i> = deploy environment · <i>default</i> = upstream',
+    ...lines,
+    '',
+    `Secrets are never listed: names containing TOKEN/KEY/SECRET/SESSION are refused by <code>/get_var</code> too. Change a value with <code>/set_var KEY value</code>; values clip at ${ENV_VALUE_MAX} characters.`,
+  ].join('\n');
+  return {
+    ok: true,
+    action: 'env',
+    text,
+    entries,
+    set: entries.filter((entry) => entry.source === 'chat').length,
+    total: entries.length,
+  };
 }
 
 export async function handleBlockUsers(ctx) {
@@ -906,6 +945,7 @@ export const SUDO_COMMANDS = Object.freeze({
   delsudo: handleSudoUsers,
   sudolist: handleSudoUsers,
   errors: handleErrors,
+  env: handleEnv,
   blacklistchat: handleChatBlacklist,
   whitelistchat: handleChatBlacklist,
   blacklistedchat: handleChatBlacklist,

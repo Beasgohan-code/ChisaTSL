@@ -80,8 +80,8 @@ function messageFor(canonical, userId, chatId = CHAT_ID) {
 }
 
 test('every Multi-MusicBot alias resolves to a canonical command', () => {
-  assert.equal(Object.keys(COMMAND_ALIASES).length, 326);
-  assert.equal(ALL_CANONICAL_COMMANDS.length, 254);
+  assert.equal(Object.keys(COMMAND_ALIASES).length, 328);
+  assert.equal(ALL_CANONICAL_COMMANDS.length, 255);
   for (const alias of Object.keys(COMMAND_ALIASES)) {
     assert.ok(isKnownCommand(alias), `${alias} should be known`);
     const parsed = parseCommand(`/${alias} arg`);
