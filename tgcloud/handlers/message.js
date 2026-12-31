@@ -23,6 +23,7 @@ import { renderReply } from '../lib/replies.js';
 import { renderEmoji } from '../lib/premium_emoji.js';
 import { sendStartMedia, sendHelpMedia, sendCaptionMedia } from '../lib/media.js';
 import { configWithDefault, ownerIds } from '../lib/config.js';
+import { captureError } from '../lib/error_log.js';
 
 const ADMIN_STATUSES = new Set(['creator', 'administrator']);
 
@@ -94,7 +95,7 @@ async function isMaintenance(db) {
  * Routes every Multi-MusicBot command family through `lib/dispatch.js`,
  * preserving command names, aliases, permissions, and UI surfaces.
  */
-export default async function handleMessage(message, ctx = {}) {
+async function handleMessageImpl(message, ctx = {}) {
   if (!message) return { ok: true, ignored: true };
 
   // Media-only messages have no text/caption but still need the enforcement
@@ -508,4 +509,27 @@ export default async function handleMessage(message, ctx = {}) {
     }
   }
   return { canonical: parsed.canonical, scope, ...result, replied: Boolean(reply?.text) };
+}
+
+/**
+ * The exported entry point wraps the dispatcher in one safety net: an
+ * unexpected throw is saved to `error_logs` (and alerted to
+ * `ERROR_LOG_CHANNEL`), then answered as a plain failure result instead of
+ * killing the isolate. `/errors` lists exactly these rows.
+ */
+export default async function handleMessage(message, ctx = {}) {
+  try {
+    return await handleMessageImpl(message, ctx);
+  } catch (error) {
+    await captureError({
+      api: ctx.api,
+      db: ctx.db,
+      error,
+      source: 'message',
+      actor: message?.from ?? null,
+      chat: message?.chat ?? null,
+      extra: message?.text ?? message?.caption ?? null,
+    });
+    return { ok: false, action: 'error', error: String(error?.message ?? error) };
+  }
 }

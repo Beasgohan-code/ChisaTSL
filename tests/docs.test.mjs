@@ -100,6 +100,7 @@ test('every callback documented in the UI inventory exists in the handler', () =
     'Pages Back', 'Pages Forw', 'VSkip', 'AutoplayToggle', 'add_playlist',
     'settingsback_helper', 'settings_back_helper', 'settings_helper', 'help_menu',
     'TopOverall', 'TOPMARKUPGET', 'GlobalStats', 'bot_stats_sudo',
+    'err_list', 'err_view', 'err_del', 'err_ask', 'err_clear', 'err_solve',
   ];
   for (const name of documented) {
     assert.ok(ui.includes(name), `UI inventory should document ${name}`);

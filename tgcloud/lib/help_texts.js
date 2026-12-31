@@ -340,7 +340,12 @@ export const HELP_HELPERS = Object.freeze({
 <b>{10} [enable / disable]</b> - Toggle bot maintenance mode
 <b>{11} [enable / disable]</b> - Toggle bot logging of searched queries to log group
 <b>{12} [Number of lines]</b> - Get logs from server
-<b>{13} [enable / disable]</b> - Automatically end the stream after 30s if no one is listening to songs`,
+<b>{13} [enable / disable]</b> - Automatically end the stream after 30s if no one is listening to songs
+
+<b><u>Diagnostics:</u></b>
+
+<b>/errors [page]</b> - Runtime error log with paging, details and clear (owner/sudo)
+<b>/errors channel [chat_id]</b> - Point the error alerts at another chat`,
   "Play": `<b>✧ {0}</b> - Bot will start playing your given query on voice chat or stream live links on voice chats.
 
 <b>✧ {1}</b> - Force Play stops the current playing track on voice chat and starts playing the searched track instantly without disturbing/clearing the queue.

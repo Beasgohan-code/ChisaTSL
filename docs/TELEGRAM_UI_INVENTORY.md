@@ -660,6 +660,40 @@ sender's group message is deleted before any other enforcement stage
 (`enforced_delete`, `kind` = `ban`/`mute`), owners and sudoers are never
 touched, and a banned user who presses a command in private gets `cb_gbanned`.
 
+### Audit log (`/errors`, `err_*`) — ported from `Element-Network/File-Sharing-Bot-Serverless`
+
+`lib/error_log.js` keeps a staff-readable history of runtime failures in
+`error_logs` (`source`, `message`, `stack`, `actor_id`, `actor_name`, `chat_id`,
+`target`, `extra`, `created_at`). Everything is **saved before** anything is
+alerted, so a dead channel never loses the evidence, and every string is run
+through `redactSecrets` (`token=…`, `api_key=…`, `"key":"…"` in JSON,
+`Bearer …`, `123456:AA…` bot tokens, `scheme://user:pass@host`) and clipped
+(500 / 1500 / 500 characters) before it is stored.
+
+- `handlers/message.js` and `handlers/callback_query.js` export a wrapper around
+  their implementation: an unexpected throw is captured
+  (`captureError` → row + `🚨 Runtime Error Alert` card) and answered with
+  `{ ok: false, action: 'error' }` (callbacks additionally alert
+  `⚠️ Something went wrong — it is saved in /errors.`), so one bad update cannot
+  kill the isolate.
+- `/errors [page]` (aliases `err`, `errorlogs`) is sudo/owner only and reuses the
+  same cards: `🚨 Error Logs` with five `#id` blocks per page, `Total/Page`,
+  `#id` → detail (`🐞 Error #id`), `Newer`/`Older` paging, `Refresh`,
+  `Clear All` → `err_ask` confirmation, and `Close`.
+  `/errors <n>` is clamped; `/errors channel [chat_id]` points the alert channel
+  at a chat and confirms with `✅ Error alerts now go to …`.
+- Callbacks: `err_list:<page>`, `err_view:<id>:<page>`, `err_del:<id>:<page>`,
+  `err_ask`, `err_clear`, `err_solve:<id>` (the alert's `Solved` button deletes
+  the row and stamps the message), `err_done`. Every card is re-rendered in
+  place (`editMessageText`), and a non-staff press only gets the `sudo_only`
+  alert — nothing is rendered.
+- The channel is `ERROR_LOG_CHANNEL` (`sudo_vars` → `process.env`) with
+  `chat_settings[chat_id = 0, key = 'error_log_channel']` as the fallback; the
+  chat that just failed is skipped, and a refused send is ignored after the row
+  is written.
+- The cards are English, like the source bot (its `/errors` is English-only);
+  the rest of the catalogue stays localised.
+
 ### Owner tier (`OWNER_ID`)
 
 `sudo/mod.rs:26` keeps nine commands owner-only (`OWNER_ONLY`): `addsudo`,

@@ -7,6 +7,7 @@ import { usage, resolveTarget, escapeHtmlText } from './cmd_helpers.js';
 import { tr, trf } from './i18n.js';
 import { pe } from './premium_emoji.js';
 import { configWithDefault, ownerIds } from './config.js';
+import { errorListCard, setErrorLogChannel } from './error_log.js';
 
 async function say(ctx, text) {
   if (ctx.api?.sendMessage) {
@@ -330,6 +331,27 @@ export async function handleShell(ctx) {
     state: 'unavailable',
     detail: 'no subprocess support in the serverless isolate',
   };
+}
+
+/**
+ * `/errors [page]` — the staff error log (`lib/error_log.js`).
+ *
+ * Sudo/owner only (the dispatcher's `sudo` scope answers `sudo_only` before the
+ * handler runs). `/errors` alone opens page 1; `/errors <n>` jumps to that page
+ * (clamped, so a stale button never errors). `/errors channel [chat_id]` points
+ * the alert channel at another chat; without an id it reports the current one.
+ */
+export async function handleErrors(ctx) {
+  const args = ctx.args.trim();
+  if (/^channel\b/i.test(args)) {
+    const target = Number(args.split(/\s+/)[1]) || ctx.chatId;
+    if (!target) return { ok: false, action: 'errors', error: 'usage' };
+    await setErrorLogChannel(ctx.db, target);
+    return { ok: true, action: 'errors', state: 'channel', channel_id: target };
+  }
+  const page = Math.max(0, (Number.parseInt(args, 10) || 1) - 1);
+  const card = await errorListCard(ctx.db, page);
+  return { ok: true, action: 'errors', ...card };
 }
 
 export async function handleBlockUsers(ctx) {
@@ -883,6 +905,7 @@ export const SUDO_COMMANDS = Object.freeze({
   addsudo: handleSudoUsers,
   delsudo: handleSudoUsers,
   sudolist: handleSudoUsers,
+  errors: handleErrors,
   blacklistchat: handleChatBlacklist,
   whitelistchat: handleChatBlacklist,
   blacklistedchat: handleChatBlacklist,

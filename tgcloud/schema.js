@@ -344,6 +344,21 @@ export const TABLES_SQL = [
     assigned_by INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
   );`,
+  // Runtime error log (`/errors`) — cheap, staff-readable history of handler
+  // failures. Secrets are redacted before the insert (lib/error_log.js).
+  `CREATE TABLE IF NOT EXISTS error_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source TEXT NOT NULL,
+    message TEXT NOT NULL,
+    stack TEXT,
+    actor_id INTEGER,
+    actor_name TEXT,
+    chat_id INTEGER,
+    target TEXT,
+    extra TEXT,
+    created_at INTEGER NOT NULL
+  );`,
+  `CREATE INDEX IF NOT EXISTS idx_error_logs_created ON error_logs (created_at DESC);`,
   `CREATE INDEX IF NOT EXISTS idx_blacklist_words_chat ON chat_blacklist_words (chat_id);`,
   `CREATE INDEX IF NOT EXISTS idx_disabled_commands_chat ON disabled_commands (chat_id);`,
 ];

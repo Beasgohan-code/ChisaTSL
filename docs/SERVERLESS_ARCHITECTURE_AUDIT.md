@@ -80,9 +80,9 @@ Ported control plane (`tgcloud/`), measured in this sandbox:
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Unit/integration suite | `npm test` | **249/249 pass** on real in-memory `node:sqlite` |
+| Unit/integration suite | `npm test` | **263/263 pass** on real in-memory `node:sqlite` |
 | Reply coverage | `node scripts/audit_replies.mjs` | **502/502 dispatches answered, 0 silent, 0 errors** |
-| Command surface | `tests/command_parity.test.mjs` | 323 aliases → 253 canonical, `UNHANDLED_COMMANDS === []` |
+| Command surface | `tests/command_parity.test.mjs` | 326 aliases → 254 canonical, `UNHANDLED_COMMANDS === []` |
 | Callback surface | `tests/callback_ui.test.mjs` | every emitted `callback_data` is dispatched |
 | Localized templates | `tests/command_parity.test.mjs` | no rendered reply leaves an unfilled `{n}` |
 | Render primitives | `tests/rich_render.test.mjs` | `fmt_secs`, `xeno_bar`, `pbtn*`, `promote_mode`, `truncate_html`, `tr`/`trf`/`t` |

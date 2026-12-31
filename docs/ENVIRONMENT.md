@@ -75,6 +75,7 @@ keys resolve from `tgcloud/lib/config.js` in this order:
 | `STATS_IMG_URL` | `https://iili.io/UVmYMGJV.jpg` | the `/stats` card |
 | `SUPPORT_GROUP` / `SUPPORT_CHANNEL` | `https://t.me/ChisaSupport` / `…/ChisaUpdates` | Support button, `help_*` `{0}` |
 | `OWNER_ID` | unset | configured bot owners (comma/space separated ids) — the owner tier around `addsudo`/`delsudo`/`sh`/`restart`/`broadcast`/`update` |
+| `ERROR_LOG_CHANNEL` | unset | chat/channel that receives `🚨 Runtime Error Alert` cards (`/errors` keeps the history either way) |
 
 The Bot API accepts an HTTP URL in `photo`/`video`, so no media worker is needed
 for these cards: the first send hands over the URL and the returned `file_id` is
@@ -82,6 +83,12 @@ cached in `media_cache` for every later send. A `400`/`404` rejection drops the
 cached id and the very same caption is delivered as text with the same keyboard.
 `/set_var START_VIDEO_URL off` therefore downgrades `/start` and `/help` to their
 images without a redeploy.
+
+`ERROR_LOG_CHANNEL` is read the same way (`lib/error_log.js::errorLogChannel`),
+with the global `chat_settings[chat_id = 0, key = 'error_log_channel']` as the
+fallback — `/errors channel <chat_id>` writes that row, so the alert target can be
+moved from chat without a redeploy. With neither set the card is only stored:
+`/errors` still lists it, nothing is pushed anywhere.
 
 `OWNER_ID` is read the same way (`lib/config.js::ownerIds`). With a value, a
 sudoer who is not on that list is refused with `owner_only` for the owner-tier
@@ -136,7 +143,7 @@ These are **not required** for the bot to run:
 ## 5. Verifying configuration
 
 ```bash
-npm test                        # 249 tests, no network, no secrets
+npm test                        # 263 tests, no network, no secrets
 node scripts/audit_replies.mjs   # 502 dispatches → answered/silent/errors
 npx tgcloud diff                # shows exactly what will deploy
 curl https://<deployment>/health # { ok: true, playback: "not_checked" }

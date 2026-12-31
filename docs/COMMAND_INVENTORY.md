@@ -1,10 +1,10 @@
-# ChisaTSL — Command Inventory (253 canonical commands / 323 aliases)
+# ChisaTSL — Command Inventory (254 canonical commands / 326 aliases)
 
 _References to `src/...` and `strings/...` point at the upstream `Beasgohan-code/Multi-MusicBot` repository at commit `b12a894`._
 
 Generated from `strings/cmds/en.yml` plus every `match cmd` arm in the Multi-MusicBot Rust sources.
 Verify with `npm test` (`tests/command_parity.test.mjs`) and
-`node scripts/audit_replies.mjs` (506 dispatches, 0 silent). The `Handler` column
+`node scripts/audit_replies.mjs` (508 dispatches, 0 silent). The `Handler` column
 means a wired dispatcher entry; the reply text for each command is rendered by
 `tgcloud/lib/replies.js` from the upstream string keys.
 
@@ -260,6 +260,7 @@ the side-effect-free family in `DOT_PREFIX_ALLOWED` (`afk`, `brb`, `filters`,
 | `/authorize` | — | sudo | ✅ |
 | `/authorized` | — | sudo | ✅ |
 | `/autoend` | — | sudo | ✅ |
+| `/errors` | `err`, `errorlogs` | sudo | ✅ |
 | `/blacklistchat` | — | sudo | ✅ |
 | `/blacklistedchat` | — | sudo | ✅ |
 | `/block` | — | sudo | ✅ |
@@ -327,4 +328,4 @@ the side-effect-free family in `DOT_PREFIX_ALLOWED` (`afk`, `brb`, `filters`,
 | `/title` | — | admin | ✅ |
 | `/unblsticker` | — | admin | ✅ |
 
-**Totals:** 253 canonical commands, 323 aliases, 252 handlers wired.
+**Totals:** 254 canonical commands, 326 aliases, 253 handlers wired.

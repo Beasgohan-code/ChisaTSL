@@ -8,14 +8,14 @@ _References to `src/...` and `strings/...` point at the upstream `Beasgohan-code
 - Produced the 8 audit documents in `docs/`.
 
 ## Phase 1 — Telegram Serverless Control Plane & Vertical Slice ✅
-- Normalized SQLite schema (`tgcloud/schema.js`) — **38 tables**.
+- Normalized SQLite schema (`tgcloud/schema.js`) — **39 tables**.
 - Single authoritative playback & queue engine (`tgcloud/lib/playback.js`) with monotonic fencing tokens.
 - Signed HMAC-SHA256 contract (`2026-12-v1`, `±60s` replay protection) in `tgcloud/lib/runtime_client.js` & `runtime_dispatch_client.js`.
 - Atomic job claiming, least-loaded worker selection, bounded backoff retries, and `dead_letter` (`tgcloud/tasks/runtime_dispatch.js`).
 - Duplicate event protection & auto-advance Now Playing UI (`tgcloud/endpoints/runtime_event.js`).
 
 ## Phase 2 — Exact UI, Callbacks & Full Command Surface ✅
-- **253 canonical commands / 323 aliases**, regenerated from `strings/cmds/en.yml` plus every
+- **254 canonical commands / 326 aliases**, regenerated from `strings/cmds/en.yml` plus every
   `match cmd` arm in the ten upstream plugin modules — see `docs/COMMAND_INVENTORY.md`.
 - Every command has a handler and a permission scope (`public` / `admin` / `sudo`) in
   `tgcloud/lib/dispatch.js`; `UNHANDLED_COMMANDS` is empty.
@@ -43,7 +43,7 @@ _References to `src/...` and `strings/...` point at the upstream `Beasgohan-code
   auto-delete schedules jobs, saved filters auto-reply, AFK notices fire, `/raid on` declines
   join requests, welcome/goodbye greetings render `{mention}`, `{chat}`, `{count}` with
   clean-welcome deletion.
-- Automated tests: **249 tests** (`npm test`) on real in-memory `node:sqlite`.
+- Automated tests: **263 tests** (`npm test`) on real in-memory `node:sqlite`.
 
 ## Phase 3 — Remaining External / Production Work
 | Item | Why it is not done here | Owner action |

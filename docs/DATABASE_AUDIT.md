@@ -22,7 +22,7 @@ Extracted from `src/core/database/mod.rs`:
 
 In **Telegram Serverless (`tgcloud/schema.js`)**, we consolidate the 43 MongoDB collections into normalized, indexed SQLite tables:
 
-**Implemented: 38 tables in `tgcloud/schema.js`** (verified by `tests/command_parity.test.mjs`):
+**Implemented: 39 tables in `tgcloud/schema.js`** (verified by `tests/command_parity.test.mjs`):
 
 - Identity & chats: `users`, `chats`, `chat_settings`
 - Playback: `playback_sessions`, `queues`, `playlists`, `dj_roles`
@@ -34,6 +34,7 @@ In **Telegram Serverless (`tgcloud/schema.js`)**, we consolidate the 43 MongoDB 
 - Owner / sudo: `sudo_users`, `sudo_vars`, `blacklisted_chats`, `blocked_users`, `authorized_chats`, `connected_chats`
 - Global: `global_policies`, `global_bans`, `global_mutes`, `confirmations`
 - Media: `media_cache`
+- Diagnostics: `error_logs`
 - Assistants: `assistant_assignments`
 
 Mapping of the 43 legacy collections to these tables (one MongoDB collection → one table or one `chat_settings` key):
@@ -60,6 +61,7 @@ Mapping of the 43 legacy collections to these tables (one MongoDB collection →
 | `mgmt_afk` | `afk_state` |
 | `mgmt_connections` | `connected_chats` |
 | `assistants` | `assistant_assignments` + `runtime_registry` |
+| — (new) | `error_logs` — `/errors` history, English cards, secrets redacted |
 | `queries` / `chatstats` / `userstats` / `playstats` | `jobs` + `playback_sessions` aggregates |
 | `autoplay` | `playback_sessions.autoplay` |
 | `commands` | `disabled_commands` |

@@ -112,7 +112,7 @@ const CATEGORY = Object.freeze({
   blacklistchat: 'sudo', whitelistchat: 'sudo', blacklistedchat: 'sudo',
   maintenance: 'sudo', logger: 'sudo', get_var: 'sudo', set_var: 'sudo',
   del_var: 'sudo', update: 'sudo', restart: 'sudo', get_log: 'sudo',
-  usage: 'sudo', speedtest: 'sudo', autoend: 'sudo',
+  usage: 'sudo', speedtest: 'sudo', autoend: 'sudo', errors: 'sudo',
   authorize: 'sudo', unauthorize: 'sudo', authorized: 'sudo',
   block: 'sudo', unblock: 'sudo', blockedusers: 'sudo',
   gban: 'sudo', ungban: 'sudo', gbanned: 'sudo', gmute: 'sudo',

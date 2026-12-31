@@ -809,6 +809,15 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
       }
       return { text: trf('manage_filters_deleted', lang, [r.cleared ?? 0]) };
     }
+    // `/errors` — the staff error log card (`lib/error_log.js`), English like the
+    // source bot. `state: 'channel'` is the `/errors channel <id>` confirmation.
+    case 'errors': {
+      if (r.state === 'channel') {
+        return { text: `✅ Error alerts now go to <code>${r.channel_id}</code>.` };
+      }
+      if (r.error === 'usage') return { text: 'Usage: <code>/errors [page]</code> or <code>/errors channel &lt;chat_id&gt;</code>' };
+      return { text: r.text, markup: r.markup };
+    }
     case 'globalactions':
       return { text: trf('manage_list_header', lang, ['Global actions', `${r.gbanned ?? 0} bans · ${r.gmuted ?? 0} mutes`]) };
     case 'globalstatus': {

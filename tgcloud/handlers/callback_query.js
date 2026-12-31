@@ -36,6 +36,10 @@ import { preloadLanguage, t, tr, trf } from '../lib/i18n.js';
 import { fmtSecs, pbtn } from '../lib/panels.js';
 import { voteSkip } from '../lib/cmd_music.js';
 import { nowPlayingReply } from '../lib/replies.js';
+import { captureError } from '../lib/error_log.js';
+import {
+  clearErrors, deleteError, errorClearPrompt, errorDetailCard, errorListCard, listErrors,
+} from '../lib/error_log.js';
 import { escapeHtml, pe } from '../lib/premium_emoji.js';
 import { richMd } from '../lib/rich_msg.js';
 
@@ -127,7 +131,7 @@ async function getSetting(db, chatId, key, fallback) {
  * Telegram Serverless update handler: `handlers/callback_query.js`
  * Preserves exact Multi-MusicBot callback IDs, layouts, and SQLite state transitions.
  */
-export default async function handleCallbackQuery(query, ctx = {}) {
+async function handleCallbackQueryImpl(query, ctx = {}) {
   if (!query?.data) return { ok: true, ignored: true };
 
   const data = query.data;
@@ -165,6 +169,95 @@ export default async function handleCallbackQuery(query, ctx = {}) {
   // Chat language drives every label below (`db.get_lang` upstream).
   const lang = (await getSetting(db, chatId, 'lang', 'en')) || 'en';
   await preloadLanguage(lang);
+  // ── `/errors` log: `err_list:<page>`, `err_view:<id>:<page>`,
+  // `err_del:<id>:<page>`, `err_ask`, `err_clear`, `err_solve:<id>` ──
+  // Staff only (owner/sudo), and every card is re-rendered in place so the
+  // history stays a single message.
+  if (data.startsWith('err_')) {
+    const [errAction, first, second] = data.split(':');
+    if (errAction === 'err_done') {
+      await answer();
+      return { ok: true, action: 'err_done' };
+    }
+    if (!(ctx.isSudo || ctx.isAdmin)) {
+      await answer(tr('sudo_only', lang), true);
+      return { ok: false, action: errAction, error: 'sudo_only' };
+    }
+    const paint = async (card) => {
+      if (!api?.editMessageText || !chatId || !messageId) return false;
+      try {
+        await api.editMessageText({
+          chat_id: chatId,
+          message_id: messageId,
+          text: card.text,
+          parse_mode: 'HTML',
+          reply_markup: card.markup,
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    if (errAction === 'err_list') {
+      const card = await errorListCard(db, Number(first) || 0);
+      await paint(card);
+      await answer();
+      return { ok: true, action: 'err_list', page: card.page, total: card.total };
+    }
+    if (errAction === 'err_view') {
+      const card = await errorDetailCard(db, Number(first), Number(second) || 0);
+      await paint(card);
+      await answer();
+      return { ok: true, action: 'err_view', id: Number(first), page: card.page ?? 0 };
+    }
+    if (errAction === 'err_del') {
+      const deleted = Number(first);
+      await deleteError(db, deleted);
+      const card = await errorListCard(db, Number(second) || 0, `✅ <b>Deleted #${deleted}</b>`);
+      await paint(card);
+      await answer();
+      return { ok: true, action: 'err_del', id: deleted, total: card.total };
+    }
+    if (errAction === 'err_ask') {
+      const { total } = await listErrors(db, 0);
+      await paint(errorClearPrompt(db, total));
+      await answer();
+      return { ok: true, action: 'err_ask', total };
+    }
+    if (errAction === 'err_clear') {
+      const cleared = await clearErrors(db);
+      const card = await errorListCard(db, 0, '✅ <b>All errors cleared.</b>');
+      await paint(card);
+      await answer();
+      return { ok: true, action: 'err_clear', cleared };
+    }
+    if (errAction === 'err_solve') {
+      const id = Number(first);
+      await deleteError(db, id);
+      await answer('Marked as solved and deleted');
+      if (api?.editMessageReplyMarkup && chatId && messageId) {
+        try {
+          await api.editMessageReplyMarkup({
+            chat_id: chatId,
+            message_id: messageId,
+            reply_markup: {
+              inline_keyboard: [[{
+                text: `☑️ Solved by ${query.from?.first_name ?? 'staff'}`,
+                callback_data: 'err_done',
+              }]],
+            },
+          });
+        } catch {
+          /* the row is deleted even when the alert message is gone */
+        }
+      }
+      return { ok: true, action: 'err_solve', id };
+    }
+    await answer();
+    return { ok: true, action: errAction };
+  }
+
   const isPrivate = Boolean(query.message?.chat?.type === 'private'
     || !query.message?.chat?.title);
   const isAdmin = Boolean(ctx.isAdmin || ctx.isSudo);
@@ -1336,4 +1429,34 @@ export default async function handleCallbackQuery(query, ctx = {}) {
 
   await answer(t('unknown_callback'), false);
   return { ok: true, action: 'unhandled', data };
+}
+
+/**
+ * Safety net for callbacks: an unexpected throw is logged (`/errors`) and
+ * answered with a short alert instead of leaving the button spinning.
+ */
+export default async function handleCallbackQuery(query, ctx = {}) {
+  try {
+    return await handleCallbackQueryImpl(query, ctx);
+  } catch (error) {
+    await captureError({
+      api: ctx.api,
+      db: ctx.db,
+      error,
+      source: 'callback_query',
+      actor: query?.from ?? null,
+      chat: query?.message?.chat ?? null,
+      extra: query?.data ?? null,
+    });
+    try {
+      await ctx.api?.answerCallbackQuery?.({
+        callback_query_id: query?.id,
+        text: '⚠️ Something went wrong — it is saved in /errors.',
+        show_alert: true,
+      });
+    } catch {
+      /* the log row is what matters */
+    }
+    return { ok: false, action: 'error', error: String(error?.message ?? error) };
+  }
 }
