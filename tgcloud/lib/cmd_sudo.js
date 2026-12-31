@@ -574,7 +574,6 @@ export async function handleReleaseCheck(ctx) {
 export async function handleRuntimeAdmin(ctx) {
   // Commands that need the persistent Rust voice runtime rather than an isolate.
   const map = {
-    reboot: 'runtime.reboot',
     restart: 'runtime.restart',
     speedtest: 'runtime.speedtest',
     assistant: 'runtime.assistant',
@@ -645,7 +644,6 @@ export const SUDO_COMMANDS = Object.freeze({
   maintenance: handleMaintenance,
   broadcast: handleBroadcast,
   update: handleReleaseCheck,
-  reboot: handleRuntimeAdmin,
   restart: handleRuntimeAdmin,
   get_log: handleRuntimeAdmin,
   usage: handleRuntimeAdmin,

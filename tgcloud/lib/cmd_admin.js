@@ -342,6 +342,37 @@ export async function handleActiveCalls(ctx) {
   return { ok: true, action: videoOnly ? 'activevideo' : 'activevc', calls, video_only: videoOnly };
 }
 
+/**
+ * `/reboot` — `admins/mod.rs:436`: a **chat-level** reboot for moderators, not a
+ * process restart. Clears this chat's queue (and its linked channel's), stops the
+ * stream, drops the active Now-Playing panel and answers `admin_rebooted`.
+ */
+export async function handleReboot(ctx) {
+  // Upstream answers `admin_playback_only` — the generic gate is too coarse here.
+  if (!ctx.isAdmin && !ctx.isSudo) {
+    return { ok: false, action: 'reboot', error: 'admin_playback_only' };
+  }
+  const targets = [ctx.chatId];
+  const linked = await ctx.db?.get?.(
+    "SELECT value FROM chat_settings WHERE chat_id = ? AND key = 'linked_channel'",
+    [ctx.chatId],
+  );
+  const linkedId = Number(linked?.value ?? 0);
+  if (linkedId && linkedId !== ctx.chatId) targets.push(linkedId);
+
+  for (const target of targets) {
+    await ctx.db?.run?.('DELETE FROM queues WHERE chat_id = ?', [target]);
+    await ctx.db?.run?.(
+      `UPDATE playback_sessions SET status = 'idle', current_track_json = NULL, position_sec = 0, updated_at = ?
+       WHERE chat_id = ?`,
+      [Date.now(), target],
+    );
+    await ctx.enqueueJob('runtime.stop', { target_chat_id: target, reason: 'reboot' });
+  }
+  const name = ctx.message?.from?.first_name || ctx.message?.from?.username || 'User';
+  return { ok: true, action: 'reboot', user_name: name, targets };
+}
+
 export const ADMIN_COMMANDS = Object.freeze({
   ban: handleBanFamily,
   sban: handleBanFamily,
@@ -375,6 +406,7 @@ export const ADMIN_COMMANDS = Object.freeze({
   strongwarn: handleStrongWarn,
   dwarn: handleDWarn,
   biolink: handleBioLink,
+  reboot: handleReboot,
   activevc: handleActiveCalls,
   activevideo: handleActiveCalls,
   ac: handleActiveCalls,

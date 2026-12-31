@@ -114,7 +114,7 @@ const CATEGORY = Object.freeze({
   ungmute: 'sudo', gmuted: 'sudo', ungmuteall: 'sudo', ungbanall: 'sudo',
   globalactions: 'sudo', globalstatus: 'sudo',
   rban: 'sudo', runban: 'sudo', rkick: 'sudo', rmute: 'sudo', runmute: 'sudo',
-  activevc: 'sudo', activevideo: 'sudo', ac: 'sudo', reboot: 'sudo',
+  activevc: 'sudo', activevideo: 'sudo', ac: 'sudo',
   assistant: 'sudo', assistants: 'sudo', assistantcheck: 'sudo',
   assistanthelp: 'sudo',
   id: 'tools', info: 'tools', admins: 'tools', staff: 'tools', bots: 'tools',

@@ -383,6 +383,16 @@ body). An empty buffer answers `sudo_log_empty`, exactly like upstream. The
 buffer is per isolate instance (`logLine()`), so it starts empty after a cold
 start.
 
+### Chat reboot (`/reboot`)
+
+`admins/mod.rs:436` — a **chat-level** reboot for moderators, never a process
+restart. It clears the chat's queue and its linked channel's
+(`chat_settings.linked_channel`), sets the session back to `idle`, enqueues
+`runtime.stop` for each target and answers `✅ admin_rebooted` with the moderator's
+name. Non-moderators get `admin_playback_only` (the command is public in the
+routing table precisely so this wording — not the generic `admin_only` — is what
+they see).
+
 ### Active calls (`/activevc`, `/activevideo`, `/ac`)
 
 `admins/mod.rs:460` keeps live calls in the voice manager; the control plane

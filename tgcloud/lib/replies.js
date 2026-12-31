@@ -39,7 +39,6 @@ function listText(rows, mapRow, empty) {
 
 /** Commands handled by the persistent runtime rather than the control plane. */
 const RUNTIME_COMMANDS = {
-  reboot: 'runtime.reboot',
   restart: 'runtime.restart',
   update: 'runtime.update',
   speedtest: 'runtime.speedtest',
@@ -95,6 +94,8 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
     const body = trf('manage_usage_warn', lang, [canonical]);
     return { text: trf('manage_usage', lang, [escapeHtml(body)]) };
   }
+  // `/reboot` refusals use the playback wording (`admin_playback_only`).
+  if (r.error === 'admin_playback_only') return { text: tr('admin_playback_only', lang) };
   // `do_broadcast` answers `sudo_broadcast_usage`, not the generic `manage_usage`.
   if (r.error === 'usage' && canonical === 'broadcast') {
     return { text: tr('sudo_broadcast_usage', lang) };
@@ -715,6 +716,10 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
         ])}`,
       };
     }
+    case 'reboot':
+      return {
+        text: `${pe('CHECK_CIRCLE')} ${trf('admin_rebooted', lang, [escapeHtml(String(r.user_name ?? ''))])}`,
+      };
     case 'activevc':
     case 'activevideo':
     case 'ac': {

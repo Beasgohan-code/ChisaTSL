@@ -130,10 +130,13 @@ export default async function handleMessage(message, ctx = {}) {
   const db = ctx.db;
 
   const enqueueJob = async (type, payload = {}) => {
+    // One command may target several chats (`/reboot` also stops the linked
+    // channel), so the target chat belongs in the dedupe key.
+    const keyScope = payload.target_chat_id != null ? `t${payload.target_chat_id}` : chatId;
     const job = makeJob({
       type,
       chatId,
-      idempotencyKey: `${type}:${chatId}:${message.message_id}`,
+      idempotencyKey: `${type}:${keyScope}:${message.message_id}`,
       payload: { ...payload, requested_by: userId, requested_by_name: message.from?.first_name || 'User' },
     });
     if (db?.run) {

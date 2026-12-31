@@ -189,3 +189,42 @@ test('/logs answers sudo_log_empty, then renders the escaped tail with a small-c
   assert.doesNotMatch(text, /boot: worker registered/, 'the tail respects the requested count');
   assert.match(text, /play: queued &lt;Song&gt;/, 'log bodies are escaped');
 });
+
+test('/reboot clears the chat queue and answers admin_rebooted for moderators', async () => {
+  const db = await makeDb();
+  const sink = [];
+  const api = makeApi(sink);
+  await addSession(db, { chatId: CHAT_ID, title: 'Song to drop' });
+  await db.run(
+    `INSERT INTO chat_settings (chat_id, key, value, updated_at) VALUES (?, 'linked_channel', ?, ?)`,
+    [CHAT_ID, '-1009999', Date.now()],
+  );
+
+  const result = await run(db, api, '/reboot');
+  assert.equal(result.action, 'reboot');
+  assert.deepEqual(result.targets, [CHAT_ID, -1009999]);
+  assert.deepEqual(await db.all('SELECT * FROM queues WHERE chat_id = ?', [CHAT_ID]), []);
+  const session = await db.get('SELECT status, current_track_json FROM playback_sessions WHERE chat_id = ?', [CHAT_ID]);
+  assert.equal(session.status, 'idle');
+  assert.equal(session.current_track_json, null);
+  const stops = await db.all("SELECT * FROM jobs WHERE type = 'runtime.stop'");
+  assert.equal(stops.length, 2, 'both the chat and its linked channel are stopped');
+  assert.match(sink.at(-1).text, /ʀᴇʙᴏᴏᴛᴇᴅ<\/b> — stream stopped, queue cleared, assistant left the voice chat/);
+  assert.match(sink.at(-1).text, /Owner/, 'the moderator name is included');
+
+  // A regular member gets the playback refusal, not the generic admin gate.
+  const memberApi = {
+    ...makeApi(sink),
+    getChatMember: async ({ user_id }) => ({ status: user_id === OWNER ? 'creator' : 'member' }),
+  };
+  seq += 1;
+  const denied = await handleMessage({
+    chat: { id: CHAT_ID, type: 'supergroup', title: 'Home' },
+    from: { id: 778, first_name: 'Member', username: 'member' },
+    message_id: seq,
+    date: Math.floor(Date.now() / 1000),
+    text: '/reboot',
+  }, { api: memberApi, db, botUsername: 'ChisaBot' });
+  assert.equal(denied.error, 'admin_playback_only');
+  assert.match(sink.at(-1).text, /Only admins \/ auth users can control playback/);
+});

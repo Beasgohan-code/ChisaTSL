@@ -274,13 +274,15 @@ export const SUDO_ONLY_COMMANDS = Object.freeze(new Set([
   'lockdown', 'gban', 'ungban', 'gbanned', 'gmute', 'ungmute', 'gmuted',
   'ungmuteall', 'ungbanall', 'globalactions', 'globalstatus', 'authorize',
   'unauthorize', 'authorized', 'block', 'unblock', 'blockedusers', 'logger',
-  'speedtest', 'autoend', 'usage', 'activevc', 'activevideo', 'ac', 'reboot',
+  'speedtest', 'autoend', 'usage', 'activevc', 'activevideo', 'ac',
   // `play::handle_video_limit_command` is owner-or-sudo only upstream.
   'videomode', 'set_video_limit',
 ]));
 
 /** Commands that anyone in the chat may run without admin rights. */
 export const PUBLIC_COMMANDS = Object.freeze(new Set([
+  // `/reboot` answers `admin_playback_only` itself (`admins/mod.rs:80`).
+  'reboot',
   'admins', 'staff', 'bots', 'pinned', 'kickme', 'warns', 'blacklist',
   'blsticker', 'locktypes', 'locks', 'biofreelist', 'abusestats', 'nsfwlist',
   'listblue', 'mediastatus', 'msgstatus', 'rules', 'get', 'notes', 'saved',
