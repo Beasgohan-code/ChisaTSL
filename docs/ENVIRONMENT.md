@@ -130,6 +130,24 @@ cp .env.example .env
 
 `.env` and `.env.*` are git-ignored (`.env.example` is the only committed template).
 
+### Values that deliberately stay in the worker
+
+Upstream keeps a handful of constants that only the byte-level / MTProto side
+needs. They are **not** mirrored into `sudo_vars`, `/env` or the control plane,
+because the isolate never uses them and putting them in chat would only widen the
+blast radius:
+
+| Upstream constant | Where it belongs | Why the isolate does not read it |
+| --- | --- | --- |
+| `BYPASS_URL` | runtime `.env` | the isolate never downloads media; it enqueues `runtime.download` |
+| `ADMIN_KEY` | runtime `.env` | worker admin API key, not a chat-tunable knob |
+| `MINIAPP_URL` | runtime `.env` | the WebApp is served by the runtime host, not by a function |
+| `IMGBB_API_KEY` / `CATBOX_*` | runtime `.env` | upload credentials for the media worker (and blocked by `sudo_secret_var`) |
+| `API_ID` / `API_HASH` / `STRING_SESSIONS` | runtime `.env` | MTProto credentials — the isolate has no `getFile` access at all |
+
+The control plane only carries data an operator can reasonably change from chat;
+everything above is a deployment secret for the host that owns the socket.
+
 ## 3. Secrets never committed
 
 - Bot tokens, API hashes, string sessions, database credentials.
