@@ -369,6 +369,25 @@ runtime supplies `botId`), and only then persists `raid`. `/joinrequest` stays a
 - handlers that already send (e.g. `ping`, `stats`, `/settings`, moderation `say()`)
   are left untouched — the renderer only fires when a handler stayed silent.
 
+### Broadcast family
+
+`/broadcast` and `/gcast` share `sudo::do_broadcast`. Flags may appear anywhere as
+whole tokens — `-pin`, `-pinloud`, `-user`, `-assistant`, `-nobot` — and the text
+is taken from the argument (newlines preserved when no flag is given) or from the
+replied message's text/caption. No text answers `sudo_broadcast_usage`.
+
+Targets are the first 500 served chats (`chats`) or, with `-user`, the first 500
+served users (`users`, id > 0, sorted and deduped); a truncated list appends
+`sudo_broadcast_chats_cap` / `sudo_broadcast_users_cap`. `-pin` pins each sent
+message with `disable_notification` unless `-pinloud` was given, and `-pin`
+without a chat broadcast adds `sudo_broadcast_pin_note`. The final summary is
+`✅ sudo_broadcast_done` with `sudo_broadcast_chats` (+ `sudo_broadcast_pinned`)
+and/or `sudo_broadcast_users` lines.
+
+`-assistant`/`-nobot` need an MTProto assistant, which the isolate does not have —
+the same situation as upstream's non-`mtproto` build — so the command answers
+`sudo_assistant_broadcast_unavailable` and sends nothing.
+
 ## 15. Activity cards (log channel)
 
 `logger.js` ports `event_card` variants verbatim: `#New_Start`/`#New_User`

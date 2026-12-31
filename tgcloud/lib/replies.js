@@ -99,6 +99,10 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
     const body = trf('manage_usage_warn', lang, [canonical]);
     return { text: trf('manage_usage', lang, [escapeHtml(body)]) };
   }
+  // `do_broadcast` answers `sudo_broadcast_usage`, not the generic `manage_usage`.
+  if (r.error === 'usage' && canonical === 'broadcast') {
+    return { text: tr('sudo_broadcast_usage', lang) };
+  }
   // `play::handle_video_limit_command` has its own usage lines.
   if (r.error === 'usage' && canonical === 'videomode') return { text: tr('videomode_usage', lang) };
   if (r.error === 'usage' && canonical === 'set_video_limit') {
@@ -687,10 +691,15 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
       return { text: trf('manage_tagall_note', lang, [escapeHtml(String(r.tag ?? ''))]) };
     case 'maintenance':
       return { text: trf('sudo_toggle_set', lang, ['MAINTENANCE', ON_OFF(r.enabled, lang), '']) };
-    case 'broadcast':
-      return {
-        text: trf('manage_list_header', lang, ['Broadcast', `${(r.delivered || []).length} ok · ${(r.failed || []).length} failed`]),
-      };
+    case 'broadcast': {
+      // `do_broadcast` renders and sends its own summary; these are the early
+      // exits that never fan out.
+      if (r.state === 'assistant_unavailable') {
+        return { text: tr('sudo_assistant_broadcast_unavailable', lang) };
+      }
+      if (r.error === 'usage' || !r.summary) return { text: tr('sudo_broadcast_usage', lang) };
+      return { text: r.summary };
+    }
     case 'connect':
       return { text: trf('manage_connected', lang, [escapeHtml(String(r.title ?? r.chat_id ?? '')), r.chat_id ?? '']) };
     case 'disconnect':

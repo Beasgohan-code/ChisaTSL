@@ -4,6 +4,8 @@
  */
 
 import { usage, resolveTarget, escapeHtmlText } from './cmd_helpers.js';
+import { tr, trf } from './i18n.js';
+import { pe } from './premium_emoji.js';
 
 async function say(ctx, text) {
   if (ctx.api?.sendMessage) {
@@ -211,21 +213,150 @@ export async function handleMaintenance(ctx) {
   return { ok: true, action: 'maintenance', enabled: value };
 }
 
-export async function handleBroadcast(ctx) {
-  const text = ctx.message?.reply_to_message?.text || ctx.args.trim();
-  if (!text) return usage('broadcast', 'broadcast <text> (or reply to a message)');
-  const rows = ctx.db?.all ? await ctx.db.all('SELECT chat_id FROM chats ORDER BY chat_id ASC') : [];
-  const delivered = [];
-  const failed = [];
-  for (const row of rows.slice(0, 25)) {
-    try {
-      await ctx.api?.sendMessage?.({ chat_id: row.chat_id, text, parse_mode: 'HTML' });
-      delivered.push(Number(row.chat_id));
-    } catch {
-      failed.push(Number(row.chat_id));
+/**
+ * `sudo::parse_broadcast` — flags may appear anywhere as whole tokens; when at
+ * least one flag is present the text is re-joined from the remaining words
+ * (whitespace collapsed), otherwise the argument text is kept verbatim so
+ * newlines survive.
+ */
+export function parseBroadcast(args) {
+  const flags = { pin: false, pin_loud: false, user: false, assistant: false, nobot: false };
+  const words = [];
+  let sawFlag = false;
+  for (const token of String(args ?? '').split(/\s+/)) {
+    if (!token) continue;
+    switch (token.toLowerCase()) {
+      case '-pin': flags.pin = true; sawFlag = true; break;
+      case '-pinloud': flags.pin = true; flags.pin_loud = true; sawFlag = true; break;
+      case '-user': flags.user = true; sawFlag = true; break;
+      case '-assistant': flags.assistant = true; sawFlag = true; break;
+      case '-nobot': flags.nobot = true; sawFlag = true; break;
+      default: words.push(token);
     }
   }
-  return { ok: true, action: 'broadcast', delivered, failed, truncated: rows.length > 25 };
+  return {
+    flags: {
+      ...flags,
+      wantsChats: !flags.user && !flags.nobot,
+      wantsUsers: flags.user && !flags.nobot,
+      wantsAssistant: flags.assistant || flags.nobot,
+    },
+    text: sawFlag ? words.join(' ') : String(args ?? '').trim(),
+  };
+}
+
+/** `served_chat_ids()` — every known chat, capped at 1000 rows like upstream. */
+async function servedChatIds(db) {
+  if (!db?.all) return [];
+  const rows = await db.all('SELECT chat_id FROM chats ORDER BY chat_id ASC LIMIT 1000');
+  return rows.map((row) => Number(row.chat_id)).filter((id) => Number.isFinite(id));
+}
+
+/** `served_user_ids()` — positive user ids, sorted, deduped, capped at 1000. */
+async function servedUserIds(db) {
+  if (!db?.all) return [];
+  const rows = await db.all('SELECT DISTINCT user_id FROM users WHERE user_id > 0 ORDER BY user_id ASC LIMIT 1000');
+  return rows.map((row) => Number(row.user_id)).filter((id) => Number.isFinite(id) && id > 0);
+}
+
+/**
+ * `/broadcast -pin|-pinloud -user|-assistant|-nobot <text>` — `sudo::do_broadcast`
+ * (`sudo/mod.rs:270`). Targets are the first 500 served chats/users. The isolate
+ * has no MTProto client, which is exactly upstream's non-`mtproto` build: asking
+ * for an assistant broadcast answers `sudo_assistant_broadcast_unavailable`.
+ *
+ * Unlike upstream — a long-running process that sleeps 50 ms between sends — the
+ * fan-out here runs inline within the request budget, so pacing is left to the
+ * Telegram client layer instead of an artificial delay.
+ */
+export async function handleBroadcast(ctx) {
+  const { flags, text: parsedText } = parseBroadcast(ctx.args);
+  let text = parsedText;
+  if (!text.trim()) {
+    const reply = ctx.message?.reply_to_message;
+    text = String(reply?.text ?? reply?.caption ?? '').trim();
+  }
+  if (!text.trim()) return { ok: false, action: 'broadcast', error: 'usage' };
+  if (flags.wantsAssistant) {
+    return { ok: false, action: 'broadcast', state: 'assistant_unavailable' };
+  }
+
+  const parts = [];
+  if (flags.wantsChats) {
+    const chats = await servedChatIds(ctx.db);
+    const total = chats.length;
+    let sent = 0;
+    let failed = 0;
+    let pinned = 0;
+    let pinFailed = 0;
+    for (const chatId of chats.slice(0, 500)) {
+      try {
+        const sentMessage = await ctx.api?.sendMessage?.({ chat_id: chatId, text, parse_mode: 'HTML' });
+        sent += 1;
+        if (flags.pin) {
+          try {
+            await ctx.api?.pinChatMessage?.({
+              chat_id: chatId,
+              message_id: sentMessage?.message_id,
+              disable_notification: !flags.pin_loud,
+            });
+            pinned += 1;
+          } catch {
+            pinFailed += 1;
+          }
+        }
+      } catch {
+        failed += 1;
+      }
+    }
+    parts.push({
+      key: 'sudo_broadcast_chats',
+      args: [sent, failed],
+      pinned: flags.pin ? { pinned, pinFailed } : null,
+      capped: total > 500 ? total : null,
+    });
+  }
+
+  if (flags.wantsUsers) {
+    const users = await servedUserIds(ctx.db);
+    const total = users.length;
+    let sent = 0;
+    let failed = 0;
+    for (const userId of users.slice(0, 500)) {
+      try {
+        await ctx.api?.sendMessage?.({ chat_id: userId, text, parse_mode: 'HTML' });
+        sent += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    parts.push({
+      key: 'sudo_broadcast_users',
+      args: [sent, failed],
+      capped: total > 500 ? total : null,
+    });
+  }
+
+  // `do_broadcast` sends the summary itself, after the fan-out.
+  const lang = ctx.lang || 'en';
+  const lines = parts.map((part) => {
+    let line = trf(part.key, lang, part.args || []);
+    if (part.pinned) {
+      line += trf('sudo_broadcast_pinned', lang, [part.pinned.pinned, part.pinned.pinFailed]);
+    }
+    if (part.capped) line += trf(`${part.key}_cap`, lang, [part.capped]);
+    return line;
+  });
+  if (flags.pin && !flags.wantsChats) lines.push(tr('sudo_broadcast_pin_note', lang));
+  const summary = `${pe('CHECK_CIRCLE')} ${trf('sudo_broadcast_done', lang, [lines.join('\n')])}`;
+  await say(ctx, summary);
+  return {
+    ok: true,
+    action: 'broadcast',
+    parts,
+    pin_note: flags.pin && !flags.wantsChats,
+    summary,
+  };
 }
 
 export async function handleRuntimeAdmin(ctx) {

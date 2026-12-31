@@ -439,7 +439,10 @@ export default async function handleMessage(message, ctx = {}) {
         const value = Reflect.get(target, prop, receiver);
         if (typeof value === 'function' && sendMethods.has(String(prop))) {
           return async (...args) => {
-            sendState.count += 1;
+            // Deliveries to *other* chats (broadcast fan-out) are not answers to
+            // this command, so they must not suppress the rendered reply.
+            const targetChat = args?.[0]?.chat_id;
+            if (targetChat == null || Number(targetChat) === Number(chatId)) sendState.count += 1;
             return value.apply(target, args);
           };
         }
