@@ -388,8 +388,6 @@ export const ADMIN_COMMANDS = Object.freeze({
   rmute: handleMuteFamily,
   runmute: handleMuteFamily,
   unmute: handleMuteFamily,
-  vcmute: handleVoiceChatMute,
-  vcunmute: handleVoiceChatMute,
   promote: handlePromoteFamily,
   fullpromote: handlePromoteFamily,
   lowpromote: handlePromoteFamily,

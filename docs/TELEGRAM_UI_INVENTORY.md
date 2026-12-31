@@ -465,6 +465,38 @@ and/or `sudo_broadcast_users` lines.
 the same situation as upstream's non-`mtproto` build — so the command answers
 `sudo_assistant_broadcast_unavailable` and sends nothing.
 
+### Playback controls (`/pause`, `/resume`, `/skip`, `/stop`, `/shuffle`, `/loop`, `/seek`, `/seekback`, `/vcmute`, `/vcunmute`, `/voteskip`)
+
+`admins/mod.rs:101-360`. Every text control moves real state before the
+`runtime.*` job is queued, so the answer is never just a toast:
+
+- `/pause` → `admin_1` and `/resume` → `admin_3` flip
+  `playback_sessions.status` (`paused`/`playing`); the repeat press answers
+  `admin_2`/`admin_4` without changing anything.
+- `/vcmute` → `admin_5` writes `volume = 0`, `/vcunmute` → `admin_7` restores
+  `volume = 100` (repeat press: `admin_6`/`admin_8`). `/mute <user>` stays the
+  moderation command — this pair is the stream mute.
+- `/stop` → `admin_9` clears `queues` and resets the session (`status = idle`,
+  `current_track_json = NULL`, `position_sec = 0`).
+- `/skip [n]` deletes up to `n` head rows and answers with the successor's
+  now-playing card; a queue that runs out lands on `admin_11`
+  (`… No more music in queue`) and idles the session. While `loop_mode` is not
+  `Off` the command refuses with `admin_12`.
+- `/shuffle` keeps the playing head, re-numbers the tail (`position` 0…n-1) and
+  answers `admin_23` with the new count (`admin_21` when there is nothing to
+  shuffle).
+- `/loop [enable|disable|1-10]` writes `chat_settings.loop_mode` (`Queue`,
+  `Off`, `Single(n)`) and renders `admin_loop_mode` (`Off` degrades to
+  `admin_27`).
+- `/seek <secs>` / `/seekback <secs>` move `position_sec` inside
+  `[0, duration]` and answer `admin_seeked` with the resulting `mm:ss`;
+  `/seek` with no number is `admin_28`, and an idle session is `admin_30`.
+- `/voteskip` records the caller in the per-track vote key
+  `voteskip:<track_id>` against `chat_settings.vote_skip_limit` (default 3,
+  `config/mod.rs:346`): below quorum it answers `admin_voteskip_recorded` with
+  `v/n`, at quorum it clears the votes and advances (successor card, or
+  `admin_voteskip_passed_ended` when the queue is empty).
+
 ### Player extras (`GetTimer`, `AutoplayToggle`, `GetSuggestions`, `play_<vidid>`)
 
 - `GetTimer` toasts `⏱ mm:ss / duration_label` straight from the session, or

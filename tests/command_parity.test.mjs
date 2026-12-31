@@ -146,11 +146,13 @@ test('playback commands enqueue signed runtime jobs', async () => {
   assert.ok(play.job_id);
 
   const skip = await handleMessage(messageFor('skip', ADMIN_USER), { api, db });
-  assert.equal(skip.action, 'queued_skip');
-  assert.equal(skip.canonical, 'skip');
+  assert.equal(skip.action, 'skip');
+  assert.equal(skip.state, 'ended', 'an empty queue means nothing left to skip');
+  assert.ok(skip.job_id);
 
   const stop = await handleMessage(messageFor('stop', ADMIN_USER), { api, db });
-  assert.equal(stop.action, 'queued_stop');
+  assert.equal(stop.action, 'stop');
+  assert.equal(stop.state, 'stopped');
 
   const rows = await db.all('SELECT type FROM jobs ORDER BY created_at ASC');
   assert.deepEqual(rows.map((r) => r.type), ['runtime.play', 'runtime.skip', 'runtime.stop']);

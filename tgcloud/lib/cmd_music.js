@@ -51,7 +51,14 @@ export async function handlePlayFamily(ctx) {
   };
 }
 
+/**
+ * `/pause`, `/resume`, `/skip`, `/stop`, `/shuffle`, `/loop`, `/seek`,
+ * `/seekback`, `/mute`, `/unmute`, `/voteskip` — `admins/mod.rs:101-360`.
+ * The session/queue state is moved here (the isolate owns the database) and the
+ * runtime job still performs the actual stream work.
+ */
 export async function handlePlaybackControl(ctx) {
+  const canonical = ctx.canonical;
   const map = {
     pause: 'runtime.pause',
     resume: 'runtime.resume',
@@ -63,15 +70,214 @@ export async function handlePlaybackControl(ctx) {
     seekback: 'runtime.seekback',
     voteskip: 'runtime.voteskip',
     autoplay: 'runtime.autoplay',
+    vcmute: 'runtime.mute',
+    vcunmute: 'runtime.unmute',
   };
-  const type = map[ctx.canonical];
-  if (!type) return { ok: false, action: ctx.canonical, error: 'unknown' };
-  const job = await ctx.enqueueJob(type, {
+  const type = map[canonical];
+  if (!type) return { ok: false, action: canonical, error: 'unknown' };
+
+  const user = ctx.message?.from?.first_name || ctx.message?.from?.username || 'admin';
+  const session = ctx.db?.get
+    ? await ctx.db.get(
+      'SELECT status, position_sec, duration_sec, volume, current_track_json FROM playback_sessions WHERE chat_id = ?',
+      [ctx.chatId],
+    )
+    : null;
+  const patch = async (fields) => {
+    if (!ctx.db?.run) return;
+    const keys = Object.keys(fields);
+    await ctx.db.run(
+      `INSERT INTO playback_sessions (chat_id, updated_at, ${keys.join(', ')})
+       VALUES (?, ?, ${keys.map(() => '?').join(', ')})
+       ON CONFLICT(chat_id) DO UPDATE SET ${keys.map((k) => `${k} = excluded.${k}`).join(', ')}, updated_at = excluded.updated_at`,
+      [ctx.chatId, Date.now(), ...keys.map((k) => fields[k])],
+    );
+  };
+  const queueRows = async () => (ctx.db?.all
+    ? ctx.db.all('SELECT * FROM queues WHERE chat_id = ? ORDER BY position ASC', [ctx.chatId])
+    : []);
+  const clearQueue = async () => {
+    if (ctx.db?.run) await ctx.db.run('DELETE FROM queues WHERE chat_id = ?', [ctx.chatId]);
+  };
+  const setting = async (key, fallback = null) => {
+    const row = ctx.db?.get
+      ? await ctx.db.get('SELECT value FROM chat_settings WHERE chat_id = ? AND key = ?', [ctx.chatId, key])
+      : null;
+    return row?.value ?? fallback;
+  };
+  const setSetting = async (key, value) => {
+    if (!ctx.db?.run) return;
+    await ctx.db.run(
+      `INSERT INTO chat_settings (chat_id, key, value, updated_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(chat_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      [ctx.chatId, key, String(value), Date.now()],
+    );
+  };
+  const nowPlaying = async () => {
+    const rows = await queueRows();
+    const head = rows[0];
+    if (!head) return null;
+    return {
+      track: {
+        id: head.track_id,
+        title: head.title,
+        duration_secs: Number(head.duration_sec ?? 0),
+        source_url: null,
+        requested_by: head.requested_by_name,
+        requested_by_id: Number(head.requested_by ?? 0),
+        kind: head.is_live ? 'LiveRadio' : 'Audio',
+      },
+      tracks: rows.slice(0, 16).map((row) => ({
+        id: row.track_id,
+        title: row.title,
+        duration_secs: Number(row.duration_sec ?? 0),
+        requested_by: row.requested_by_name,
+        requested_by_id: Number(row.requested_by ?? 0),
+        kind: row.is_live ? 'LiveRadio' : 'Audio',
+      })),
+      paused: false,
+      autoplay: (await setting('autoplay', '1')) === '1',
+    };
+  };
+
+  const enqueue = () => ctx.enqueueJob(type, {
     args: ctx.args,
-    seek_seconds: ctx.canonical === 'seek' || ctx.canonical === 'seekback' ? Number(ctx.args) || 0 : undefined,
-    loop_mode: ctx.canonical === 'loop' ? (ctx.args.trim() || null) : undefined,
+    seek_seconds: canonical === 'seek' || canonical === 'seekback' ? Number(ctx.args) || 0 : undefined,
+    loop_mode: canonical === 'loop' ? (ctx.args.trim() || null) : undefined,
   });
-  return { ok: true, action: `queued_${ctx.canonical}`, canonical: ctx.canonical, job_id: job.job_id };
+
+  if (canonical === 'pause') {
+    const already = session?.status === 'paused';
+    await patch({ status: 'paused' });
+    const job = await enqueue();
+    return { ok: true, action: canonical, state: already ? 'already' : 'paused', user, paused: true, job_id: job.job_id };
+  }
+  if (canonical === 'resume') {
+    const already = session?.status !== 'paused';
+    await patch({ status: 'playing' });
+    const job = await enqueue();
+    return { ok: true, action: canonical, state: already ? 'already' : 'resumed', user, paused: false, job_id: job.job_id };
+  }
+  if (canonical === 'vcmute') {
+    const already = Number(session?.volume ?? 100) === 0;
+    await patch({ volume: 0 });
+    const job = await enqueue();
+    return { ok: true, action: canonical, state: already ? 'already' : 'muted', user, muted: true, job_id: job.job_id };
+  }
+  if (canonical === 'vcunmute') {
+    const already = Number(session?.volume ?? 100) > 0;
+    await patch({ volume: 100 });
+    const job = await enqueue();
+    return { ok: true, action: canonical, state: already ? 'already' : 'unmuted', user, muted: false, job_id: job.job_id };
+  }
+  if (canonical === 'stop') {
+    await clearQueue();
+    await patch({ status: 'idle', current_track_json: null, position_sec: 0 });
+    const job = await enqueue();
+    return { ok: true, action: canonical, state: 'stopped', user, job_id: job.job_id };
+  }
+  if (canonical === 'skip') {
+    // `admin_12` blocks numeric skips while loop play is engaged.
+    const loopMode = String(await setting('loop_mode', 'Off') ?? 'Off');
+    if (loopMode !== 'Off') {
+      return { ok: false, action: canonical, state: 'looped', mode: loopMode, user };
+    }
+    const count = Math.max(1, Number.parseInt(ctx.args, 10) || 1);
+    const rows = await queueRows();
+    if (rows.length === 0) {
+      await patch({ status: 'idle', current_track_json: null, position_sec: 0 });
+      const job = await enqueue();
+      return { ok: true, action: canonical, state: 'ended', user, job_id: job.job_id };
+    }
+    if (rows.length <= count) {
+      await clearQueue();
+      await patch({ status: 'idle', current_track_json: null, position_sec: 0 });
+      const job = await enqueue();
+      return { ok: true, action: canonical, state: 'ended', user, job_id: job.job_id };
+    }
+    for (const row of rows.slice(0, count)) {
+      await ctx.db?.run?.('DELETE FROM queues WHERE id = ?', [row.id]);
+    }
+    await patch({ status: 'playing', position_sec: 0 });
+    const job = await enqueue();
+    return { ok: true, action: canonical, state: 'skipped', user, next: await nowPlaying(), job_id: job.job_id };
+  }
+  if (canonical === 'shuffle') {
+    const rows = await queueRows();
+    const job = await enqueue();
+    if (rows.length <= 1) {
+      return { ok: false, action: canonical, state: 'empty', count: rows.length, job_id: job.job_id };
+    }
+    const head = rows[0];
+    const rest = rows.slice(1);
+    for (let i = rest.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [rest[i], rest[j]] = [rest[j], rest[i]];
+    }
+    const ordered = [head, ...rest];
+    for (const [position, row] of ordered.entries()) {
+      await ctx.db?.run?.('UPDATE queues SET position = ? WHERE id = ?', [position, row.id]);
+    }
+    return { ok: true, action: canonical, state: 'shuffled', count: ordered.length, user, job_id: job.job_id };
+  }
+  if (canonical === 'loop') {
+    const arg = ctx.args.trim().toLowerCase();
+    let mode = 'Queue';
+    if (['disable', 'off', '0'].includes(arg)) mode = 'Off';
+    else if (['enable', 'queue', 'all'].includes(arg)) mode = 'Queue';
+    else if (/^([1-9]|10)$/.test(arg)) mode = `Single(${arg})`;
+    await setSetting('loop_mode', mode);
+    const job = await enqueue();
+    return { ok: true, action: canonical, state: 'loop', mode, user, job_id: job.job_id };
+  }
+  if (canonical === 'seek' || canonical === 'seekback') {
+    const raw = ctx.args.trim();
+    if (!raw) {
+      return { ok: false, action: canonical, error: 'usage' };
+    }
+    const seconds = Math.abs(Number.parseInt(raw, 10) || 0);
+    if (!seconds) {
+      return { ok: false, action: canonical, error: 'usage' };
+    }
+    if (!session?.current_track_json) {
+      return { ok: false, action: canonical, state: 'nothing_playing', user };
+    }
+    const delta = canonical === 'seekback' ? -seconds : seconds;
+    const duration = Number(session.duration_sec ?? 0);
+    const position = Math.max(0, Math.min(duration || Infinity, Number(session.position_sec ?? 0) + delta));
+    await patch({ position_sec: Math.floor(position) });
+    const job = await ctx.enqueueJob(type, { seek_seconds: seconds, direction: delta < 0 ? 'back' : 'forward' });
+    return { ok: true, action: canonical, state: 'seeked', position_sec: Math.floor(position), user, job_id: job.job_id };
+  }
+  if (canonical === 'voteskip') {
+    const required = Math.max(1, Number(await setting('vote_skip_limit', 3)) || 3);
+    const head = (await queueRows())[0];
+    if (!head) return { ok: false, action: canonical, state: 'nothing_playing' };
+    const votesKey = `voteskip:${head.track_id}`;
+    const stored = String((await setting(votesKey, '')) ?? '');
+    const votes = new Set(stored.split(',').filter(Boolean));
+    votes.add(String(ctx.userId));
+    await setSetting(votesKey, [...votes].join(','));
+    const count = votes.size;
+    if (count < required) {
+      const job = await enqueue();
+      return { ok: true, action: canonical, state: 'recorded', count, required, job_id: job.job_id };
+    }
+    await setSetting(votesKey, '');
+    const rows = await queueRows();
+    if (rows.length <= 1) {
+      await clearQueue();
+      await patch({ status: 'idle', current_track_json: null, position_sec: 0 });
+      const job = await enqueue();
+      return { ok: true, action: canonical, state: 'passed_ended', count, required, job_id: job.job_id };
+    }
+    await ctx.db?.run?.('DELETE FROM queues WHERE id = ?', [rows[0].id]);
+    await patch({ status: 'playing', position_sec: 0 });
+    const job = await enqueue();
+    return { ok: true, action: canonical, state: 'passed', count, required, next: await nowPlaying(), job_id: job.job_id };
+  }
+  const job = await enqueue();
+  return { ok: true, action: `queued_${canonical}`, canonical, job_id: job.job_id };
 }
 
 export async function handleQueue(ctx) {
@@ -550,6 +756,8 @@ export const MUSIC_COMMANDS = Object.freeze({
   seekback: handlePlaybackControl,
   voteskip: handlePlaybackControl,
   autoplay: handlePlaybackControl,
+  vcmute: handlePlaybackControl,
+  vcunmute: handlePlaybackControl,
   queue: handleQueue,
   playlist: handlePlaylistFamily,
   addplaylist: handlePlaylistFamily,

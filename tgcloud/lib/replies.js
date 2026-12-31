@@ -8,7 +8,7 @@
  */
 import { tr, trf, tm } from './i18n.js';
 import { escapeHtml, pe } from './premium_emoji.js';
-import { pbtn } from './panels.js';
+import { pbtn, fmtSecs, mainRows, nowPlayingStateBody } from './panels.js';
 import { toSmallCaps } from './help.js';
 
 const ON_OFF = (value, lang) => (value ? tr('manage_on', lang) : tr('manage_off', lang));
@@ -30,6 +30,37 @@ const TOGGLE_USAGE_COMMANDS = new Set([
 
 function userCode(result) {
   return `<code>${result.user_id ?? result.chat_id ?? 0}</code>`;
+}
+
+/** `LoopMode` → the label upstream prints inside `admin_loop_mode`. */
+function loopModeLabel(mode, lang) {
+  const text = String(mode ?? 'Off');
+  if (text === 'Off') return tr('admin_27', lang);
+  return text;
+}
+
+/** `panels.spawn_now_playing` — caption + live player keyboard. */
+function nowPlayingReply(payload, lang) {
+  const track = payload?.track ?? {};
+  const tracks = Array.isArray(payload?.tracks) ? payload.tracks : [track];
+  const paused = Boolean(payload?.paused);
+  const autoplay = payload?.autoplay !== false;
+  const total = Number(track.duration_secs ?? 0);
+  return {
+    text: nowPlayingStateBody({ track, tracks, autoplay, paused, lang }),
+    markup: {
+      inline_keyboard: mainRows({
+        chatId: 0,
+        vidid: String(track.id ?? '0'),
+        played: '00:00',
+        duration: fmtSecs(total),
+        percent: 0,
+        paused,
+        autoplay,
+        lang,
+      }),
+    },
+  };
 }
 
 /** `sudo::format_id_list` — ✅ small-caps title, first 100 ids, `sudo_more` tail. */
@@ -158,16 +189,74 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
     case 'cstreamforce':
       return { text: tr('play_1', lang) };
     case 'pause':
-      return { text: tr('queue_1', lang) };
+      // `admins/mod.rs:101` — `admin_1` when already paused, else `admin_2`.
+      return {
+        text: r.state === 'already'
+          ? tr('admin_1', lang)
+          : trf('admin_2', lang, [escapeHtml(String(r.user ?? ''))]),
+      };
     case 'resume':
-    case 'skip':
-    case 'seek':
-    case 'seekback':
-    case 'loop':
-    case 'shuffle':
-    case 'voteskip':
+      return {
+        text: r.state === 'already'
+          ? tr('admin_3', lang)
+          : trf('admin_4', lang, [escapeHtml(String(r.user ?? ''))]),
+      };
+    case 'vcmute':
+      return {
+        text: r.state === 'already'
+          ? tr('admin_5', lang)
+          : trf('admin_6', lang, [escapeHtml(String(r.user ?? ''))]),
+      };
+    case 'vcunmute':
+      return {
+        text: r.state === 'already'
+          ? tr('admin_7', lang)
+          : trf('admin_8', lang, [escapeHtml(String(r.user ?? ''))]),
+      };
     case 'stop':
-      return { text: tr('queue_1', lang) };
+      return { text: trf('admin_9', lang, [escapeHtml(String(r.user ?? ''))]) };
+    case 'skip': {
+      if (r.state === 'looped') return { text: tr('admin_12', lang) };
+      if (r.state === 'ended' || !r.next) {
+        return { text: trf('admin_10', lang, [escapeHtml(String(r.user ?? ''))]) };
+      }
+      return nowPlayingReply(r.next, lang);
+    }
+    case 'shuffle': {
+      if (r.state === 'empty') return { text: tr('admin_21', lang) };
+      return {
+        text: trf('admin_23', lang, [escapeHtml(String(r.user ?? ''))]) + ` (${Number(r.count ?? 0)})`,
+      };
+    }
+    case 'loop':
+      return {
+        text: `${pe('REPEAT')} ${trf('admin_loop_mode', lang, [
+          escapeHtml(loopModeLabel(r.mode, lang)), escapeHtml(String(r.user ?? '')),
+        ])}`,
+      };
+    case 'seek':
+    case 'seekback': {
+      if (r.state === 'nothing_playing') return { text: tr('admin_30', lang) };
+      if (r.error === 'usage') return { text: tr('admin_28', lang) };
+      return {
+        text: `${pe('FORWARD_ARROW')} ${trf('admin_seeked', lang, [
+          escapeHtml(fmtSecs(Number(r.position_sec ?? 0))), escapeHtml(String(r.user ?? '')),
+        ])}`,
+      };
+    }
+    case 'voteskip': {
+      if (r.state === 'recorded') {
+        return {
+          text: `${pe('USERS_GROUP')} ${trf('admin_voteskip_recorded', lang, [r.count, r.required])}`,
+        };
+      }
+      if (r.state === 'passed_ended' || !r.next) {
+        return {
+          text: `${pe('CHECK_CIRCLE')} ${trf('admin_voteskip_passed_ended', lang, [r.count, r.required])}`,
+        };
+      }
+      return nowPlayingReply(r.next, lang);
+    }
     case 'queue': {
       const total = Number(r.total ?? 0);
       if (!total) return { text: tr('queue_2', lang) };
@@ -383,12 +472,8 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
       return { text: r.banned === false ? trf('manage_unbanned', lang, [r.user_id ?? '']) : trf('manage_unban_failed', lang, [r.user_id ?? '']) };
     case 'mute':
     case 'tmute':
-    case 'vcmute':
     case 'rmute':
     case 'runmute':
-      if (canonical === 'vcmute' || canonical === 'vcunmute') {
-        return { text: trf('manage_toggle_set', lang, ['VC mute', ON_OFF(r.vc_muted, lang)]) };
-      }
       return { text: r.muted === false ? trf('manage_unmuted', lang, [r.user_id ?? '']) : trf('manage_muted', lang, [r.user_id ?? '']) };
     case 'unmute':
     case 'vcunmute':

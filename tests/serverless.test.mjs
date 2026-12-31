@@ -297,7 +297,7 @@ test('permissions, Guardian duration bounds, lock validation, and moderation han
 
   const rSkip = await handleMessage({ chat: { id: 10 }, from: { id: 1 }, message_id: 7, text: '/skip' }, {});
   assert.equal(rSkip.ok, true);
-  assert.equal(rSkip.action, 'queued_skip');
+  assert.equal(rSkip.action, 'skip');
 
   const rAfk = await handleMessage({ chat: { id: 10 }, from: { id: 1 }, text: 'brb coffee' }, {});
   assert.equal(rAfk.ok, true);
