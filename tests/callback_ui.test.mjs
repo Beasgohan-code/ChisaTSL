@@ -536,13 +536,21 @@ test('player panel callbacks map to runtime jobs and page navigation', async () 
     [CHAT_ID, 'playing', JSON.stringify({ title: 'Song', duration_sec: 200 }), 30, 200, 1, Date.now()],
   );
 
+  // Read the timer before any transport press moves the stored position.
+  const timer = await handleCallbackQuery(
+    { id: 'p4', data: 'GetTimer', message: { chat: { id: CHAT_ID }, message_id: 3 }, from: { id: 2 } },
+    { api, db },
+  );
+  assert.equal(timer.position_sec, 30);
+
   const skip = await handleCallbackQuery(
     { id: 'p1', data: `ADMIN Skip|${CHAT_ID}`, message: { chat: { id: CHAT_ID }, message_id: 3 }, from: { id: 1 } },
     { api, db, isSudo: true },
   );
   assert.equal(skip.admin_action, 'Skip');
   const job = await db.get('SELECT type FROM jobs WHERE job_id = ?', [skip.job_id]);
-  assert.equal(job.type, 'runtime.skip');
+  // This fixture has no queue rows, so the skip ends playback (`voice.stop_stream`).
+  assert.equal(job.type, 'runtime.stop');
 
   const seek = await handleCallbackQuery(
     { id: 'p2', data: `ADMIN 1|${CHAT_ID}`, message: { chat: { id: CHAT_ID }, message_id: 3 }, from: { id: 1 } },
@@ -557,12 +565,6 @@ test('player panel callbacks map to runtime jobs and page navigation', async () 
     { api, db },
   );
   assert.equal(vote.action, 'VSkip');
-
-  const timer = await handleCallbackQuery(
-    { id: 'p4', data: 'GetTimer', message: { chat: { id: CHAT_ID }, message_id: 3 }, from: { id: 2 } },
-    { api, db },
-  );
-  assert.equal(timer.position_sec, 30);
 
   const panel = await handleCallbackQuery(
     { id: 'p5', data: `PanelMarkup v1|${CHAT_ID}`, message: { chat: { id: CHAT_ID }, message_id: 3 }, from: { id: 2 } },

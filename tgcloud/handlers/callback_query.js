@@ -1023,6 +1023,7 @@ export default async function handleCallbackQuery(query, ctx = {}) {
     };
     const SECONDS = { '1': 10, '2': 10, '3': 30, '4': 30 };
     const type = ADMIN_ACTIONS[head];
+    let nextType = type;
     if (!type) {
       await answer(t('unknown_callback'), true);
       return { ok: false, action: 'ADMIN', error: 'unknown_action', head };
@@ -1048,11 +1049,26 @@ export default async function handleCallbackQuery(query, ctx = {}) {
           await answer(tr('admin_nothing_to_replay', lang));
           return { ok: false, action: 'ADMIN', state: 'nothing_to_replay' };
         }
+        // `replay_current` → back to 00:00 of the same track.
+        await setSession({ status: 'playing', position_sec: 0 });
         await answer(tr('admin_replaying', lang));
         break;
-      case 'Skip':
+      case 'Skip': {
+        // `admins/mod.rs:763-790` — advance the queue; an empty tail stops it.
+        const rows = db?.all
+          ? await db.all('SELECT id FROM queues WHERE chat_id = ? ORDER BY position ASC', [chatId])
+          : [];
+        if (rows.length) await db.run('DELETE FROM queues WHERE id = ?', [rows[0].id]);
+        if (rows.length > 1) {
+          await setSession({ status: 'playing', position_sec: 0 });
+        } else {
+          if (db?.run) await db.run('DELETE FROM queues WHERE chat_id = ?', [chatId]);
+          await setSession({ status: 'idle', current_track_json: null, position_sec: 0 });
+          nextType = 'runtime.stop';
+        }
         await answer(tr('admin_skipped', lang));
         break;
+      }
       case 'Stop':
         if (db?.run) await db.run('DELETE FROM queues WHERE chat_id = ?', [chatId]);
         await setSession({ status: 'idle', current_track_json: null, position_sec: 0 });
@@ -1066,9 +1082,24 @@ export default async function handleCallbackQuery(query, ctx = {}) {
         await setSession({ volume: 100 });
         await answer(tr('admin_unmuted', lang));
         break;
-      case 'Shuffle':
-        await answer(trf('admin_shuffled', lang, [Number(queued?.c ?? 0)]));
+      case 'Shuffle': {
+        // `queue.shuffle` — the playing head stays, the tail is reordered.
+        const rows = db?.all
+          ? await db.all('SELECT id, position FROM queues WHERE chat_id = ? ORDER BY position ASC', [chatId])
+          : [];
+        const head_row = rows[0];
+        const rest = rows.slice(1);
+        for (let i = rest.length - 1; i > 0; i -= 1) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [rest[i], rest[j]] = [rest[j], rest[i]];
+        }
+        const ordered = head_row ? [head_row, ...rest] : rest;
+        for (const [position, row] of ordered.entries()) {
+          if (db?.run) await db.run('UPDATE queues SET position = ? WHERE id = ?', [position, row.id]);
+        }
+        await answer(trf('admin_shuffled', lang, [String(ordered.length)]));
         break;
+      }
       case 'Loop': {
         // Off → Queue → Single(1) → Off, exactly the `LoopMode` cycle.
         const cycles = ['Off', 'Queue', 'Single(1)'];
@@ -1082,9 +1113,13 @@ export default async function handleCallbackQuery(query, ctx = {}) {
       case '2':
       case '3':
       case '4': {
+        // `queue.seek` — clamped inside [0, duration] and stored, so the next
+        // `/seek`, `GetTimer` or panel render reads the same position.
         const current = Number(session?.position_sec ?? 0);
+        const duration = Number(session?.duration_sec ?? 0);
         const delta = (head === '1' || head === '3') ? -SECONDS[head] : SECONDS[head];
-        const pos = Math.max(0, current + delta);
+        const pos = Math.max(0, Math.min(duration || Infinity, current + delta));
+        if (session?.current_track_json) await setSession({ position_sec: Math.floor(pos) });
         const key = {
           1: 'admin_seek_back_10', 2: 'admin_seek_fwd_10', 3: 'admin_seek_back_30', 4: 'admin_seek_fwd_30',
         }[head];
@@ -1096,7 +1131,7 @@ export default async function handleCallbackQuery(query, ctx = {}) {
         break;
     }
 
-    const job = await enqueuePanelJob(type, {
+    const job = await enqueuePanelJob(nextType, {
       action: head,
       seek_seconds: SECONDS[head] ?? null,
       target_chat_id: targetChatId,

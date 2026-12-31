@@ -543,17 +543,20 @@ ignored — the panel's own chat is authoritative — and the caller must have
 playback control (admin, `auth_user:<id>`, `group_auth` chat, owner/sudo or a
 private chat), otherwise the alert is `admin_playback_only_alert`.
 
-Each button toasts the upstream string and then posts the matching
-`runtime.*` job: `Pp` (`admin_paused_by`/`admin_resumed_by` with the caller's
-name, flipping `playback_sessions.status`), `Pause`/`Resume`
-(`admin_paused`/`admin_resumed`), `Replay` (`admin_replaying`, or
-`admin_nothing_to_replay` when no track is loaded), `Skip` (`admin_skipped`),
-`Stop` (`admin_stopped`, clearing `queues` and the session track), `Mute` /
-`Unmute` (`admin_muted`/`admin_unmuted`, volume 0/100), `Shuffle`
-(`admin_shuffled {n}`), `Loop` (`admin_loop_alert`, cycling `Off → Queue →
-Single(1) → Off` through `chat_settings.loop_mode`), and the four seek buttons
-(`admin_seek_back_10`, `admin_seek_fwd_10`, `admin_seek_back_30`,
-`admin_seek_fwd_30` with the resulting `mm:ss`). An unknown action answers
+Each button toasts the upstream string, moves the same state the text command
+does, and then posts the matching `runtime.*` job: `Pp`
+(`admin_paused_by`/`admin_resumed_by` with the caller's name, flipping
+`playback_sessions.status`), `Pause`/`Resume` (`admin_paused`/`admin_resumed`),
+`Replay` (`admin_replaying` with `position_sec = 0`, or
+`admin_nothing_to_replay` when no track is loaded), `Skip` (`admin_skipped`,
+deleting the head row and rewinding to `00:00`; an empty tail clears the queue,
+idles the session and swaps the job for `runtime.stop`), `Stop`
+(`admin_stopped`, clearing `queues` and the session track), `Mute` / `Unmute`
+(`admin_muted`/`admin_unmuted`, volume 0/100), `Shuffle` (`admin_shuffled {n}`,
+keeping the head and renumbering the tail), `Loop` (`admin_loop_alert`, cycling
+`Off → Queue → Single(1) → Off` through `chat_settings.loop_mode`), and the four
+seek buttons (`admin_seek_back_10`, `admin_seek_fwd_10`, `admin_seek_back_30`,
+`admin_seek_fwd_30` with the clamped, stored `mm:ss`). An unknown action answers
 `unknown_callback` and posts nothing.
 
 `VSkip|<chat>` is not a bare job: it records one vote per presser in

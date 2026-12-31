@@ -141,12 +141,17 @@ test('seek buttons answer with the new position and posts a runtime job', async 
   const sink = [];
   const api = makeApi(sink);
 
+  // Every press now moves the stored position, so each answer builds on the
+  // previous one: 100 → 90 → 100 → 130 seconds.
   await press(db, api, `ADMIN 1|${CHAT_ID}`);
   assert.equal(toast(sink).text, '⏪ -10s (01:30)');
   await press(db, api, `ADMIN 2|${CHAT_ID}`);
-  assert.equal(toast(sink).text, '⏩ +10s (01:50)');
+  assert.equal(toast(sink).text, '⏩ +10s (01:40)');
   await press(db, api, `ADMIN 4|${CHAT_ID}`);
   assert.equal(toast(sink).text, '⏩ +30s (02:10)');
+
+  const session = await db.get('SELECT position_sec FROM playback_sessions WHERE chat_id = ?', [CHAT_ID]);
+  assert.equal(Number(session.position_sec), 130, 'the seek is persisted, not just toasted');
 
   const jobs = await db.all('SELECT type, payload_json FROM jobs');
   assert.equal(jobs.length, 3);
