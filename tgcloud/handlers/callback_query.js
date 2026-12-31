@@ -586,12 +586,39 @@ export default async function handleCallbackQuery(query, ctx = {}) {
     return { ok: true, action: data };
   }
   if (data.startsWith('AutoplayToggle|')) {
-    const targetChatId = Number(data.slice('AutoplayToggle|'.length));
+    // `play/mod.rs:738` — the embedded chat id is ignored and playback control
+    // is required; the answer is `autoplay_enabled_alert`/`autoplay_disabled_alert`.
+    const targetChatId = chatId;
+    const canToggle = isPrivate || isAdmin || (await canModerate())
+      || (await canControlPlaybackHere(db, targetChatId, query.from?.id, { isPrivate, isAdmin }));
+    if (!canToggle) {
+      await answer(tr('admin_only', lang), true);
+      return { ok: false, action: 'AutoplayToggle', error: 'admin_only' };
+    }
     const current = (await getSetting(db, targetChatId, 'autoplay', '1')) === '1';
     const next = !current;
     await setChatSetting(db, targetChatId, 'autoplay', next ? '1' : '0');
-    await editMarkup(buildAutoplayMarkup(targetChatId, next, lang));
-    await answer();
+    await answer(tr(next ? 'autoplay_enabled_alert' : 'autoplay_disabled_alert', lang));
+    const panel = db?.get
+      ? await db.get('SELECT current_track_json FROM playback_sessions WHERE chat_id = ?', [targetChatId])
+      : null;
+    if (panel?.current_track_json) {
+      await editMarkup(buildAutoplayMarkup(targetChatId, next, lang));
+    } else {
+      const reply_markup = buildAutoplayMarkup(targetChatId, next, lang);
+      const text = trf('autoplay_panel', lang, [
+        pe('SPARKLES_AI'),
+        pe(next ? 'CHECK_CIRCLE' : 'BAN_BLOCK'),
+        tr(next ? 'enabled_caps' : 'disabled_caps', lang),
+      ]);
+      if (api?.editMessageText) {
+        await api.editMessageText({
+          chat_id: chatId, message_id: messageId, text, parse_mode: 'HTML', reply_markup,
+        });
+      } else {
+        await editMarkup(reply_markup);
+      }
+    }
     return { ok: true, action: 'AutoplayToggle', chat_id: targetChatId, enabled: next };
   }
 
@@ -926,11 +953,24 @@ export default async function handleCallbackQuery(query, ctx = {}) {
   };
 
   if (data === 'GetTimer') {
+    // `admins/mod.rs:550` — `⏱ mm:ss / duration_label`, or `admin_nothing_playing`.
     const session = db?.get
-      ? await db.get('SELECT position_sec, duration_sec, status FROM playback_sessions WHERE chat_id = ?', [chatId])
+      ? await db.get('SELECT position_sec, duration_sec, status, current_track_json FROM playback_sessions WHERE chat_id = ?', [chatId])
       : null;
-    await answer(`${Number(session?.position_sec ?? 0)}s / ${Number(session?.duration_sec ?? 0)}s`);
-    return { ok: true, action: 'GetTimer', position_sec: Number(session?.position_sec ?? 0) };
+    let track = null;
+    try {
+      track = session?.current_track_json ? JSON.parse(session.current_track_json) : null;
+    } catch {
+      track = null;
+    }
+    if (!session?.current_track_json) {
+      await answer(tr('admin_nothing_playing', lang));
+      return { ok: false, action: 'GetTimer', state: 'nothing_playing' };
+    }
+    const position = Number(session.position_sec ?? 0);
+    const label = String(track?.duration_label ?? fmtSecs(Number(session.duration_sec ?? 0)));
+    await answer(`⏱ ${fmtSecs(position)} / ${label}`);
+    return { ok: true, action: 'GetTimer', position_sec: position, duration_label: label };
   }
 
   // `ADMIN <Action>|<chat_id>` — the transport buttons inside the panel. The
@@ -1161,10 +1201,42 @@ export default async function handleCallbackQuery(query, ctx = {}) {
   }
 
   if (data.startsWith('GetSuggestions|')) {
-    const targetChatId = Number(data.slice('GetSuggestions|'.length)) || chatId;
+    // `play/mod.rs:773` — suggestions lead to playback, so they obey playtype.
+    const targetChatId = chatId;
+    const everyone = (await getSetting(db, targetChatId, 'playtype_everyone', '1')) === '1';
+    if (!everyone && !(await canModerate())
+      && !(await canControlPlaybackHere(db, targetChatId, query.from?.id, { isPrivate, isAdmin }))) {
+      await answer(tr('play_admins_only_alert', lang), true);
+      return { ok: false, action: 'GetSuggestions', error: 'admin_only' };
+    }
     const job = await enqueuePanelJob('runtime.suggestions', { target_chat_id: targetChatId });
-    await answer('Fetching suggestions…');
+    await answer(tr('suggestions_fetching', lang));
     return { ok: true, action: 'GetSuggestions', job_id: job.job_id };
+  }
+
+  if (data.startsWith('play_')) {
+    // `play/mod.rs:843` — a suggestion button queues that video.
+    const vidid = data.slice('play_'.length).trim();
+    if (!vidid) {
+      await answer(t('unknown_callback'), true);
+      return { ok: false, action: 'play_', error: 'empty' };
+    }
+    const everyone = (await getSetting(db, chatId, 'playtype_everyone', '1')) === '1';
+    if (!everyone && !(await canModerate())
+      && !(await canControlPlaybackHere(db, chatId, query.from?.id, { isPrivate, isAdmin }))) {
+      await answer(tr('play_admins_only_alert', lang), true);
+      return { ok: false, action: 'play_', error: 'admin_only' };
+    }
+    await answer(tr('suggestion_queuing', lang));
+    const query = vidid.startsWith('http') ? vidid : `https://www.youtube.com/watch?v=${vidid}`;
+    const job = await enqueuePanelJob('runtime.play', {
+      query,
+      vidid,
+      target_chat_id: chatId,
+      requested_by: query.from?.id ?? null,
+      requested_by_name: query.from?.first_name ?? null,
+    });
+    return { ok: true, action: 'play_suggestion', vidid, job_id: job.job_id };
   }
 
   // Legacy `player:*` namespace kept for older messages already in chats.

@@ -465,6 +465,22 @@ and/or `sudo_broadcast_users` lines.
 the same situation as upstream's non-`mtproto` build — so the command answers
 `sudo_assistant_broadcast_unavailable` and sends nothing.
 
+### Player extras (`GetTimer`, `AutoplayToggle`, `GetSuggestions`, `play_<vidid>`)
+
+- `GetTimer` toasts `⏱ mm:ss / duration_label` straight from the session, or
+  `admin_nothing_playing` when nothing is loaded.
+- `AutoplayToggle|<chat>` ignores the embedded chat id, requires playback
+  control (`admin_only` alert), flips `chat_settings.autoplay` and toasts
+  `autoplay_enabled_alert`/`autoplay_disabled_alert`; the now-playing panel is
+  refreshed, or the `/autoplay` card is rewritten with `autoplay_panel` +
+  `autoplay_markup` when no track is loaded.
+- `GetSuggestions|<chat>` obeys `playtype_everyone` (otherwise
+  `play_admins_only_alert`), toasts `suggestions_fetching`, and the runtime
+  resolves the list.
+- `play_<vidid>` — the suggestion button — repeats the playtype gate, toasts
+  `suggestion_queuing`, and queues `https://www.youtube.com/watch?v=<id>`
+  (or the URL given) as a `runtime.play` job carrying the requester.
+
 ### Queue panel (`GetQueued <g|c>|<vidid>`, `qdel <idx>|<g|c>`)
 
 `tools/mod.rs:1823-1900`. `GetQueued` renders `queued_tracks_title` with up to
