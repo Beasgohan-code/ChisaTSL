@@ -14,6 +14,7 @@ import { CORE_COMMANDS } from './cmd_core.js';
 import { MUSIC_COMMANDS } from './cmd_music.js';
 import { MEDIA_COMMANDS } from './cmd_media.js';
 import { handleGuardianFamily, handlePermitFamily, handleAfk } from './cmd_guardian_extra.js';
+import { handleAssistantControls } from './assistant_controls.js';
 
 /** Commands implemented directly inside `handlers/message.js` (UI cards). */
 export const CORE_UI_COMMANDS = Object.freeze([
@@ -51,6 +52,10 @@ const HANDLERS = {
   permit: handlePermitFamily,
   unpermit: handlePermitFamily,
   permitlist: handlePermitFamily,
+  assistant: handleAssistantControls,
+  assistants: handleAssistantControls,
+  assistantcheck: handleAssistantControls,
+  assistanthelp: handleAssistantControls,
   afk: handleAfk,
   on: handleAfk,
   off: handleAfk,
@@ -115,8 +120,9 @@ const CATEGORY = Object.freeze({
   globalactions: 'sudo', globalstatus: 'sudo',
   rban: 'sudo', runban: 'sudo', rkick: 'sudo', rmute: 'sudo', runmute: 'sudo',
   activevc: 'sudo', activevideo: 'sudo', ac: 'sudo',
-  assistant: 'sudo', assistants: 'sudo', assistantcheck: 'sudo',
-  assistanthelp: 'sudo',
+  // Owner-only plugin with its own refusal wording (`assistant_controls.rs`).
+  assistant: 'public', assistants: 'public', assistantcheck: 'public',
+  assistanthelp: 'public',
   id: 'tools', info: 'tools', admins: 'tools', staff: 'tools', bots: 'tools',
   pinned: 'tools', invitelink: 'tools', kickme: 'tools', report: 'tools',
   reports: 'tools', connect: 'tools', disconnect: 'tools', connection: 'tools',

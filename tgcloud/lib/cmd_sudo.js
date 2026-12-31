@@ -456,6 +456,89 @@ export async function handleUsage(ctx) {
   };
 }
 
+/** `tools::mbps` — megabits per second from a byte count and a duration. */
+export function mbps(bytes, secs) {
+  if (!(secs > 0)) return 0;
+  return (Number(bytes) * 8) / Number(secs) / 1_000_000;
+}
+
+/** Called by the `/speedtest` handler before the 10 MB download starts. */
+export async function speedtestRunning(ctx) {
+  const lang = ctx.lang || 'en';
+  await say(ctx, trf('speedtest_running', lang, [pe('LOADING')]));
+}
+
+/**
+ * `/speedtest`, `/spt` — `tools/mod.rs:952`. Downloads 10 MB from Cloudflare's
+ * speed endpoint and reports Mbps, transferred megabytes, duration and
+ * time-to-first-byte, then the host panel with CPU/RAM/Disk/uptime.
+ */
+export async function handleSpeedtest(ctx) {
+  const lang = ctx.lang || 'en';
+  await speedtestRunning(ctx);
+  const host = await handleUsage(ctx);
+
+  // `speedtest_panel` slots: icon, speed block, then icon/percent pairs.
+  const panel = (speedBlock) => trf('speedtest_panel', lang, [
+    pe('BOLT_FAST'), speedBlock,
+    pe('CPU_SERVER'), host.cpu,
+    pe('DATABASE'), host.ram,
+    pe('FOLDER'), host.disk,
+    pe('CLOCK_DURATION'), host.uptime,
+  ]);
+
+  const fail = async (detail) => {
+    const block = trf('speedtest_failed', lang, [pe('WARNING'), escapeHtmlText(String(detail ?? ''))]);
+    const text = panel(block);
+    await say(ctx, text);
+    return { ok: false, action: 'speedtest', state: 'failed', detail: String(detail ?? ''), host, text };
+  };
+
+  if (typeof fetch !== 'function') return fail('fetch unavailable');
+  const url = 'https://speed.cloudflare.com/__down?bytes=10000000';
+  const started = Date.now();
+  let response;
+  try {
+    response = await fetch(url, {
+      signal: typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(60000) : undefined,
+    });
+  } catch (error) {
+    return fail(error?.message ?? 'request failed');
+  }
+  if (!response.ok) return fail(`HTTP ${response.status}`);
+  const ttfb = Date.now() - started;
+
+  let bytes = 0;
+  try {
+    const body = await response.arrayBuffer();
+    bytes = body?.byteLength ?? 0;
+  } catch (error) {
+    return fail(error?.message ?? 'download interrupted');
+  }
+  if (!bytes) return fail('empty response');
+
+  const secs = (Date.now() - started) / 1000;
+  const measured = mbps(bytes, secs).toFixed(2);
+  const block = trf('speedtest_download', lang, [
+    pe('DOWNLOAD'), measured,
+    pe('CLOCK_DURATION'), (bytes / 1_000_000).toFixed(1), secs.toFixed(2),
+    pe('WIFI_PING'), ttfb,
+  ]);
+  const text = panel(block);
+  await say(ctx, text);
+  return {
+    ok: true,
+    action: 'speedtest',
+    state: 'measured',
+    mbps: measured,
+    megabytes: (bytes / 1_000_000).toFixed(1),
+    secs: secs.toFixed(2),
+    ttfb_ms: ttfb,
+    host,
+    text,
+  };
+}
+
 /**
  * `config::github_release_repo` — accepts `owner/repo` or a public
  * `https://github.com/owner/repo` URL, never credentials, ports, queries or
@@ -575,11 +658,6 @@ export async function handleRuntimeAdmin(ctx) {
   // Commands that need the persistent Rust voice runtime rather than an isolate.
   const map = {
     restart: 'runtime.restart',
-    speedtest: 'runtime.speedtest',
-    assistant: 'runtime.assistant',
-    assistants: 'runtime.assistants',
-    assistantcheck: 'runtime.assistant_check',
-    assistanthelp: 'runtime.assistant_help',
   };
   const type = map[ctx.canonical];
   let job = null;
@@ -661,14 +739,10 @@ export const SUDO_COMMANDS = Object.freeze({
   restart: handleRuntimeAdmin,
   get_log: handleRuntimeAdmin,
   usage: handleRuntimeAdmin,
-  speedtest: handleRuntimeAdmin,
+  speedtest: handleSpeedtest,
   autoend: handleAutoend,
   get_log: handleLogs,
   log: handleLogs,
   logs: handleLogs,
   usage: handleUsage,
-  assistant: handleRuntimeAdmin,
-  assistants: handleRuntimeAdmin,
-  assistantcheck: handleRuntimeAdmin,
-  assistanthelp: handleRuntimeAdmin,
 });

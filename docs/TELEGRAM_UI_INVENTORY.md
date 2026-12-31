@@ -383,6 +383,31 @@ body). An empty buffer answers `sudo_log_empty`, exactly like upstream. The
 buffer is per isolate instance (`logLine()`), so it starts empty after a cold
 start.
 
+### Assistant controls (`/assistant`, `/assistants`, `/assistantcheck`, `/assistanthelp`)
+
+`assistant_controls.rs` ported as `lib/assistant_controls.js`: owner-only (the sudo
+list is the owner set here), read-only, English-only, with upstream's exact copy —
+`/assistanthelp` prints the guide verbatim, `/assistants [page]` pages the observed
+slots 8 at a time (private chat only, `Configured: N · local healthy flags: M`,
+`#N health · Call counter · sticky groups`, next/previous hints),
+`/assistant INDEX` shows one slot with `MTProto compiled: false` and the next step,
+and `/assistantcheck [INDEX]` inspects this group's active call or sticky
+assignment.
+
+Because an isolate has no MTProto client, health is always
+`🔴 no connected client` and the fresh-membership stage is skipped with upstream's
+explanation. Slots are the assistant indices the control plane has observed
+(`assistant_assignments`); nothing is ever mutated. Non-owners get
+`🚫 Assistant controls are for configured bot owners only.`
+
+### Speedtest (`/speedtest`, `/spt`)
+
+`tools/mod.rs:952`: sudo-only. `speedtest_running` is sent first, then 10 MB are
+downloaded from `https://speed.cloudflare.com/__down?bytes=10000000` (60 s
+timeout) and the panel reports `ᴅᴏᴡɴʟᴏᴀᴅ` Mbps, transferred MB and seconds,
+TTFB, then CPU/RAM/Disk/uptime inside `speedtest_panel`. A failed or empty
+download keeps the same panel with `speedtest_failed`.
+
 ### Chat reboot (`/reboot`)
 
 `admins/mod.rs:436` — a **chat-level** reboot for moderators, never a process

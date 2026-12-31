@@ -43,10 +43,6 @@ const RUNTIME_COMMANDS = {
   update: 'runtime.update',
   speedtest: 'runtime.speedtest',
   autoend: 'runtime.autoend',
-  assistant: 'runtime.assistant',
-  assistants: 'runtime.assistants',
-  assistantcheck: 'runtime.assistant_check',
-  assistanthelp: 'runtime.assistant_help',
 };
 
 /** Plain on/off feature toggles (`manage_toggle_set`). */

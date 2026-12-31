@@ -242,3 +242,64 @@ test('/restart answers sudo_restarting and dispatches runtime.restart', async ()
   assert.equal(job.type, 'runtime.restart');
   assert.match(sink.at(-1).text, /Restarting…/);
 });
+
+test('/speedtest downloads from Cloudflare and renders the upstream panel', async () => {
+  const { mbps } = await import('../tgcloud/lib/cmd_sudo.js');
+  assert.equal(mbps(1_000_000, 1).toFixed(2), '8.00');
+  assert.equal(mbps(0, 1), 0);
+
+  const db = await makeDb();
+  const sink = [];
+  const api = makeApi(sink);
+  const calls = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, options });
+    return {
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => new ArrayBuffer(1_250_000),
+    };
+  };
+  try {
+    const result = await run(db, api, '/speedtest');
+    assert.equal(result.state, 'measured');
+    assert.equal(result.megabytes, '1.3');
+    assert.match(sink[0].text, /Running speedtest \(10 MB download\)/);
+    const panel = sink.at(-1).text;
+    assert.match(panel, /sᴘᴇᴇᴅᴛᴇsᴛ<\/b>/);
+    assert.match(panel, /ᴅᴏᴡɴʟᴏᴀᴅ :<\/b> <code>\d+\.\d+ Mbps<\/code>/);
+    assert.match(panel, /ᴛʀᴀɴsғᴇʀʀᴇᴅ :<\/b> <code>1\.3 MB in \d+\.\d+s<\/code>/);
+    assert.match(panel, /ʟᴀᴛᴇɴᴄʏ \(ᴛᴛғʙ\) :/);
+    assert.match(panel, /ᴄᴘᴜ :/);
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.equal(calls[0].url, 'https://speed.cloudflare.com/__down?bytes=10000000');
+});
+
+test('/speedtest reports a failed download in the same panel', async () => {
+  const db = await makeDb();
+  const sink = [];
+  const api = makeApi(sink);
+  const original = globalThis.fetch;
+
+  globalThis.fetch = async () => ({ ok: false, status: 503, arrayBuffer: async () => new ArrayBuffer(0) });
+  try {
+    const failed = await run(db, api, '/speedtest');
+    assert.equal(failed.state, 'failed');
+    assert.equal(failed.detail, 'HTTP 503');
+    assert.match(sink.at(-1).text, /ᴅᴏᴡɴʟᴏᴀᴅ :<\/b> <code>test failed<\/code> \(HTTP 503\)/);
+  } finally {
+    globalThis.fetch = original;
+  }
+
+  globalThis.fetch = async () => ({ ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(0) });
+  try {
+    const empty = await run(db, api, '/speedtest');
+    assert.equal(empty.detail, 'empty response');
+    assert.match(sink.at(-1).text, /test failed<\/code> \(empty response\)/);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
