@@ -45,9 +45,6 @@ const RUNTIME_COMMANDS = {
   usage: 'runtime.usage',
   speedtest: 'runtime.speedtest',
   autoend: 'runtime.autoend',
-  activevc: 'runtime.active_voice',
-  activevideo: 'runtime.active_video',
-  ac: 'runtime.active_calls',
   assistant: 'runtime.assistant',
   assistants: 'runtime.assistants',
   assistantcheck: 'runtime.assistant_check',
@@ -691,6 +688,31 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
       return { text: trf('manage_tagall_note', lang, [escapeHtml(String(r.tag ?? ''))]) };
     case 'maintenance':
       return { text: trf('sudo_toggle_set', lang, ['MAINTENANCE', ON_OFF(r.enabled, lang), '']) };
+    case 'activevc':
+    case 'activevideo':
+    case 'ac': {
+      // `admins/mod.rs:460` — 🛡️ title, optional call lines and the "more" tail.
+      const videoOnly = Boolean(r.video_only) || canonical === 'activevideo' || canonical === 'ac';
+      const title = tr(videoOnly ? 'admin_active_video_title' : 'admin_active_voice_title', lang);
+      const calls = Array.isArray(r.calls) ? r.calls : [];
+      if (!calls.length) {
+        const kind = tr(videoOnly ? 'admin_video' : 'admin_voice', lang);
+        return {
+          text: `${pe('SHIELD_ADMIN')} <b>${title}</b>\n\n${trf('admin_no_active_chats', lang, [kind])}`,
+        };
+      }
+      const lines = calls.slice(0, 50).map((call) => trf('admin_active_chat_line', lang, [
+        escapeHtml(String(call.chat_id ?? '')),
+        escapeHtml(String(call.title ?? '')),
+        call.assistant_index ?? 0,
+        escapeHtml(String(call.status ?? '')),
+        call.is_video ? tr('admin_video_suffix', lang) : '',
+      ]));
+      const more = calls.length > 50 ? trf('admin_more_chats', lang, [calls.length - 50]) : '';
+      return {
+        text: `${pe('SHIELD_ADMIN')} <b>${title}</b> (${calls.length})\n\n${lines.join('\n')}${more}`,
+      };
+    }
     case 'update': {
       // `do_gitpull`: a release *check*, never an install or a restart.
       if (r.state === 'release') {

@@ -288,6 +288,60 @@ export async function handleBioLink(ctx) {
   return { ok: true, action: 'biolink', enabled: value };
 }
 
+const ACTIVE_SESSION_STATUSES = ['playing', 'paused', 'buffering'];
+
+/**
+ * `activevoice|activevc|activevideo|activevd|ac` — `admins/mod.rs:460`. The
+ * upstream voice manager keeps the live calls in memory; here the control plane
+ * derives them from `playback_sessions` (status, queue head, media mode) plus the
+ * assistant assignment for the chat.
+ */
+export async function handleActiveCalls(ctx) {
+  const videoOnly = ctx.canonical === 'activevideo' || ctx.canonical === 'ac';
+  if (!ctx.db?.all) {
+    return { ok: true, action: videoOnly ? 'activevideo' : 'activevc', calls: [], video_only: videoOnly };
+  }
+  const sessions = await ctx.db.all(
+    `SELECT chat_id, status, current_track_json FROM playback_sessions
+     WHERE status IN (${ACTIVE_SESSION_STATUSES.map(() => '?').join(', ')})`,
+    ACTIVE_SESSION_STATUSES,
+  );
+  const calls = [];
+  for (const session of sessions) {
+    const head = await ctx.db.get(
+      'SELECT title, media_mode FROM queues WHERE chat_id = ? ORDER BY position ASC LIMIT 1',
+      [session.chat_id],
+    );
+    let trackTitle = head?.title ?? null;
+    let mediaMode = head?.media_mode ?? null;
+    if (!trackTitle && session.current_track_json) {
+      try {
+        const parsed = JSON.parse(session.current_track_json);
+        trackTitle = parsed?.title ?? null;
+        mediaMode = parsed?.media_mode ?? mediaMode;
+      } catch {
+        /* a corrupt snapshot must not hide the call */
+      }
+    }
+    const isVideo = String(mediaMode ?? 'audio') === 'video';
+    if (videoOnly !== isVideo) continue;
+    const assignment = await ctx.db.get(
+      'SELECT assistant_index FROM assistant_assignments WHERE chat_id = ?',
+      [session.chat_id],
+    );
+    calls.push({
+      chat_id: Number(session.chat_id),
+      title: String(trackTitle ?? '—'),
+      assistant_index: Number(assignment?.assistant_index ?? 0),
+      // Upstream renders the enum with `{:?}` — "Playing", "Paused", …
+      status: String(session.status ?? '').replace(/^./, (c) => c.toUpperCase()),
+      is_video: isVideo,
+    });
+  }
+  calls.sort((a, b) => a.chat_id - b.chat_id);
+  return { ok: true, action: videoOnly ? 'activevideo' : 'activevc', calls, video_only: videoOnly };
+}
+
 export const ADMIN_COMMANDS = Object.freeze({
   ban: handleBanFamily,
   sban: handleBanFamily,
@@ -321,4 +375,7 @@ export const ADMIN_COMMANDS = Object.freeze({
   strongwarn: handleStrongWarn,
   dwarn: handleDWarn,
   biolink: handleBioLink,
+  activevc: handleActiveCalls,
+  activevideo: handleActiveCalls,
+  ac: handleActiveCalls,
 });

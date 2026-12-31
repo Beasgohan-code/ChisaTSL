@@ -1,0 +1,144 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+
+import handleMessage from '../tgcloud/handlers/message.js';
+import { applySchema, createSqliteAdapter } from '../tgcloud/lib/db.js';
+
+const OWNER = 1;
+const CHAT_ID = -1004440001;
+
+function makeApi(sink) {
+  return {
+    sendMessage: async (params) => {
+      sink.push(params);
+      return { message_id: 600 + sink.length };
+    },
+    getMe: async () => ({ id: 999, username: 'ChisaBot', first_name: 'Chisa' }),
+    getChat: async ({ chat_id }) => ({ id: chat_id, title: 'Home' }),
+    getChatMember: async () => ({ status: 'creator' }),
+    getChatAdministrators: async () => [],
+    answerCallbackQuery: async () => true,
+  };
+}
+
+async function makeDb() {
+  const raw = new DatabaseSync(':memory:');
+  const db = createSqliteAdapter(raw);
+  await applySchema(db);
+  await db.run('INSERT INTO sudo_users (user_id, added_by, created_at) VALUES (?, ?, ?)', [OWNER, OWNER, Date.now()]);
+  await db.run(
+    'INSERT INTO chats (chat_id, title, username, lang, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+    [CHAT_ID, 'Home', 'home', 'en', Date.now(), Date.now()],
+  );
+  return db;
+}
+
+async function addSession(db, { chatId, status = 'playing', title = 'Song', mediaMode = 'audio', assistant = 0 }) {
+  await db.run(
+    'INSERT INTO playback_sessions (chat_id, status, current_track_json, updated_at) VALUES (?, ?, ?, ?)',
+    [chatId, status, JSON.stringify({ title }), Date.now()],
+  );
+  await db.run(
+    `INSERT INTO queues (chat_id, position, track_id, title, source, requested_by, created_at, media_mode)
+     VALUES (?, ?, ?, ?, 'youtube', ?, ?, ?)`,
+    [chatId, 0, `vid-${chatId}`, title, OWNER, Date.now(), mediaMode],
+  );
+  if (assistant) {
+    await db.run(
+      'INSERT INTO assistant_assignments (chat_id, assistant_index, assigned_by, updated_at) VALUES (?, ?, ?, ?)',
+      [chatId, assistant, OWNER, Date.now()],
+    );
+  }
+}
+
+let seq = 1700;
+async function run(db, api, text) {
+  seq += 1;
+  return handleMessage({
+    chat: { id: CHAT_ID, type: 'supergroup', title: 'Home' },
+    from: { id: OWNER, first_name: 'Owner', username: 'owner' },
+    message_id: seq,
+    date: Math.floor(Date.now() / 1000),
+    text,
+  }, { api, db, botUsername: 'ChisaBot' });
+}
+
+test('/activevc lists voice calls with the upstream card', async () => {
+  const db = await makeDb();
+  const sink = [];
+  const api = makeApi(sink);
+
+  const empty = await run(db, api, '/activevc');
+  assert.equal(empty.action, 'activevc');
+  assert.deepEqual(empty.calls, []);
+  assert.match(sink.at(-1).text, /ᴀᴄᴛɪᴠᴇ ᴠᴏɪᴄᴇ ᴄʜᴀᴛs/);
+  assert.match(sink.at(-1).text, /No active voice chats right now\./);
+
+  await addSession(db, { chatId: -2002, title: 'Song A', assistant: 2 });
+  await addSession(db, { chatId: -2003, status: 'paused', title: 'Song <B>' });
+  await addSession(db, { chatId: -2004, title: 'Video One', mediaMode: 'video' });
+
+  const list = await run(db, api, '/activevoice');
+  assert.equal(list.calls.length, 2, 'video calls are excluded from the voice list');
+  const text = sink.at(-1).text;
+  assert.match(text, /ᴀᴄᴛɪᴠᴇ ᴠᴏɪᴄᴇ ᴄʜᴀᴛs<\/b> \(2\)/);
+  assert.match(text, /• <code>-2002<\/code> — Song A \(assistant #2, Playing\)/);
+  assert.match(text, /• <code>-2003<\/code> — Song &lt;B&gt; \(assistant #0, Paused\)/);
+});
+
+test('/activevideo and /ac only list video calls', async () => {
+  const db = await makeDb();
+  const sink = [];
+  const api = makeApi(sink);
+
+  await addSession(db, { chatId: -3001, title: 'Audio only' });
+  await addSession(db, { chatId: -3002, title: 'Watch me', mediaMode: 'video', assistant: 1 });
+
+  for (const cmd of ['/activevideo', '/activevd', '/ac']) {
+    const result = await run(db, api, cmd);
+    assert.equal(result.action, 'activevideo', `${cmd} is the video family`);
+    assert.equal(result.calls.length, 1);
+    assert.equal(result.calls[0].chat_id, -3002);
+  }
+  const text = sink.at(-1).text;
+  assert.match(text, /ᴀᴄᴛɪᴠᴇ ᴠɪᴅᴇᴏ ᴄʜᴀᴛs<\/b> \(1\)/);
+  assert.match(text, /Watch me \(assistant #1, Playing, video\)/);
+});
+
+test('idle sessions are not active calls and the list caps at 50 rows', async () => {
+  const db = await makeDb();
+  const sink = [];
+  const api = makeApi(sink);
+
+  await db.run(
+    'INSERT INTO playback_sessions (chat_id, status, updated_at) VALUES (?, ?, ?)',
+    [-4000, 'idle', Date.now()],
+  );
+  assert.equal((await run(db, api, '/activevc')).calls.length, 0);
+
+  for (let i = 1; i <= 53; i += 1) {
+    await addSession(db, { chatId: -5000 - i, title: `Song ${i}`, assistant: 0 });
+  }
+  const many = await run(db, api, '/activevc');
+  assert.equal(many.calls.length, 53);
+  const text = sink.at(-1).text;
+  assert.match(text, /ᴀᴄᴛɪᴠᴇ ᴠᴏɪᴄᴇ ᴄʜᴀᴛs<\/b> \(53\)/);
+  assert.match(text, /… and 3 more\./);
+  assert.equal((text.match(/• <code>/g) || []).length, 50, 'only the first 50 rows are rendered');
+});
+
+test('the active-call family stays owner/sudo only', async () => {
+  const db = await makeDb();
+  const sink = [];
+  const api = makeApi(sink);
+  seq += 1;
+  const result = await handleMessage({
+    chat: { id: CHAT_ID, type: 'supergroup', title: 'Home' },
+    from: { id: 777, first_name: 'Member', username: 'member' },
+    message_id: seq,
+    date: Math.floor(Date.now() / 1000),
+    text: '/activevc',
+  }, { api, db, botUsername: 'ChisaBot' });
+  assert.equal(result.action, 'sudo_only');
+});

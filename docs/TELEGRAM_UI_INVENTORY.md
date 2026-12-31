@@ -369,6 +369,17 @@ runtime supplies `botId`), and only then persists `raid`. `/joinrequest` stays a
 - handlers that already send (e.g. `ping`, `stats`, `/settings`, moderation `say()`)
   are left untouched — the renderer only fires when a handler stayed silent.
 
+### Active calls (`/activevc`, `/activevideo`, `/ac`)
+
+`admins/mod.rs:460` keeps live calls in the voice manager; the control plane
+derives them from `playback_sessions` (only `playing`/`paused`/`buffering`), the
+queue head's `media_mode` and the chat's `assistant_assignments` row. `activevc`
+lists voice calls, while `activevideo`, `activevd` and `ac` are the video family.
+The card is `🛡️ admin_active_voice_title|admin_active_video_title` with
+`admin_no_active_chats` when empty, otherwise `(N)` plus up to 50
+`admin_active_chat_line` rows (`• <code>chat</code> — title (assistant #N,
+Playing[, video])`) and `admin_more_chats` for the remainder.
+
 ### Release check (`/update`, `/gitpull`, `/up`)
 
 `sudo::do_gitpull` is a **check**, never an install or a restart. `GITHUB_REPO`
