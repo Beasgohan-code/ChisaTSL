@@ -19,6 +19,7 @@
  */
 import { pbtn } from './panels.js';
 import { configValue } from './config.js';
+import { ERROR_DB_CHANNEL_ID } from './env.js';
 
 export const ERROR_PAGE_SIZE = 5;
 export const ERROR_TEXT_MAX = 500;
@@ -78,6 +79,9 @@ function stringifyExtra(extra) {
 export async function errorLogChannel(db) {
   const fromConfig = await configValue(db, ERROR_CHANNEL_KEY);
   if (fromConfig) return String(fromConfig).trim();
+  // Upstream name (`lib/env.js` `ERROR_DB_CHANNEL_ID`); `ERROR_LOG_CHANNEL` wins.
+  const fromEnvModule = String(ERROR_DB_CHANNEL_ID ?? '').trim();
+  if (fromEnvModule) return fromEnvModule;
   const row = db?.get
     ? await db.get("SELECT value FROM chat_settings WHERE chat_id = 0 AND key = 'error_log_channel'")
     : null;

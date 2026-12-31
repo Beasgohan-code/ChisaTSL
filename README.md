@@ -9,11 +9,11 @@ the persistent Rust voice-chat runtime (`tgcalls` / `ferogram`).
 
 | Metric | Value |
 | --- | --- |
-| Canonical commands / aliases | **255 / 328** (regenerated from the upstream sources) |
-| Commands with a wired handler | **255** (`UNHANDLED_COMMANDS === []`) |
+| Canonical commands / aliases | **254 / 326** (regenerated from the upstream sources) |
+| Commands with a wired handler | **254** (`UNHANDLED_COMMANDS === []`) |
 | SQLite tables | **39** |
 | Automated tests | **277** (`npm test`, no network, no secrets) |
-| Reply coverage | **510/510** dispatches answered (`node scripts/audit_replies.mjs`) |
+| Reply coverage | **508/508** dispatches answered (`node scripts/audit_replies.mjs`) |
 | Verified live on Telegram | **No** — deployment and voice-chat playback need your credentials |
 
 ## Architecture
@@ -23,6 +23,8 @@ the persistent Rust voice-chat runtime (`tgcalls` / `ferogram`).
   - `lib/commands.js` — canonical command registry + alias parser
   - `lib/dispatch.js` — canonical command → handler + permission scope table
   - `lib/cmd_admin.js` — ban/kick/mute/warn/promote/purge/dwarn family
+  - `lib/env.js` — deploy-time environment module (upstream export names, no secrets in source)
+  - `lib/config.js` — `sudo_vars` → env → default resolution, media sources, owner ids
   - `lib/error_log.js` — `/errors` history, secret redaction, `ERROR_LOG_CHANNEL` alerts
   - `lib/cmd_settings.js` — greetings, rules, flood, locks, blacklists, approvals, tags, logs
   - `lib/cmd_sudo.js` — sudo users, chat blacklist, vars, gban/gmute, maintenance, broadcast
@@ -52,15 +54,15 @@ the persistent Rust voice-chat runtime (`tgcalls` / `ferogram`).
 - **`scripts/audit_replies.mjs`** — dispatches every command as sudo and as a plain user
   and reports any silent/erroring command
 - **`tests/`** — `serverless.test.mjs`, `playback_slice.test.mjs`, `music_management.test.mjs`,
-  `job_contract.test.mjs`,
-  `command_parity.test.mjs` (all 255 commands × 3 roles + reply coverage),
+  `job_contract.test.mjs`, `env.test.mjs`,
+  `command_parity.test.mjs` (all 254 commands × 3 roles + reply coverage),
   `callback_ui.test.mjs` (every emitted callback), `docs.test.mjs` (doc/code drift)
 
 ## Run tests
 
 ```bash
 npm test                        # 277 tests, real in-memory node:sqlite
-node scripts/audit_replies.mjs  # 510 dispatches → answered / silent / errors
+node scripts/audit_replies.mjs  # 508 dispatches → answered / silent / errors
 ```
 
 ## Deploy to Telegram Serverless

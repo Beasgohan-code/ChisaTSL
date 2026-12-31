@@ -96,12 +96,37 @@ commands and every other sudo command still works; the owner does not need a
 `sudo_users` row. Unset (the default) leaves the tier inert and treats the sudo
 list as the owner set.
 
-`/env` (alias `envs`, owner/sudo) is the read-only view of the same chain: it
-prints an allowlist (`ENV_SNAPSHOT_KEYS` in `tgcloud/lib/config.js` — the media
-and config knobs plus `ERROR_LOG_CHANNEL` and `OWNER_ID`) with the value that
-actually wins and whether it came from chat, the environment or the upstream
-default. Values clip at 96 characters, and nothing outside the allowlist is ever
-printed, so a platform secret in the environment cannot be echoed back.
+### `tgcloud/lib/env.js` — the environment module
+
+Ported from `Element-Network/File-Sharing-Bot-Serverless` `tgcloud/lib/env.js`,
+which is a hand-edited constants file (`export const OWNER_ID = 7225682334;`,
+`export const SECRET_KEY = "change-me";`, `getBotUsername()` talking to the
+`sdk` module). This repo keeps **the same export names and shapes**, so a
+ported handler reads the same way, with two deliberate differences:
+
+| Upstream | Here | Why |
+| --- | --- | --- |
+| values hardcoded in the file | `process.env` first, then the upstream default (`envValue` / `envDefault`) | a deploy never edits and commits a credential; an empty value still means "not configured" |
+| `import { api } from "sdk"` inside `getBotUsername()` | `getBotUsername(api)` takes the api from the caller (`ctx.api`) | a tgcloud isolate has no module-level `api` |
+
+| Export | Meaning | Override |
+| --- | --- | --- |
+| `OWNER_ID` | owner's Telegram id, `null` when unset | `OWNER_ID` |
+| `SECRET_KEY` | HMAC key for signed runtime calls, `''` when unset | `SECRET_KEY`, else `RUNTIME_SHARED_SECRET` |
+| `ERROR_DB_CHANNEL_ID` | upstream name for the `/errors` alert channel | `ERROR_LOG_CHANNEL`, then `ERROR_DB_CHANNEL_ID` |
+| `DB_CHANNEL` | log / DB channel id | `LOG_CHANNEL`, then `DB_CHANNEL` |
+| `Tutorial` | tutorial/support link for start cards and the shortener | `TUTORIAL_URL` |
+| `MINIAPP_URL` | WebApp host (`{APP_ID}` filled by the host) | `MINIAPP_URL` |
+| `BYPASS_URL`, `ADMIN_KEY`, `IMGBB_API_KEY`, `FREEIMAGE_API_KEY`, `CATBOX_USERHASH` | worker-side constants kept for parity — the isolate never calls them | same name |
+| `BOT_USERNAME`, `getBotUsername(api)`, `setBotUsername()` | memoised `getMe().username`, seedable from a webhook/`ctx.botUsername` | `BOT_USERNAME` |
+| `CONFIG_DEFAULTS`, `ENV_SNAPSHOT_KEYS`, `envValue`, `envDefault`, `envEntry`, `envSnapshot`, `clipEnvValue` | the media/config defaults and the read-only snapshot of *which* value wins | — |
+
+`lib/config.js` sits on top: `configValue`/`configWithDefault` ask the module
+first and only then `sudo_vars`, which is why `/set_var START_IMG_URL …` still
+beats both the environment and the default. The snapshot allowlist
+(`ENV_SNAPSHOT_KEYS` — the media/config knobs plus `ERROR_LOG_CHANNEL` and
+`OWNER_ID`) is what diagnostics may report; nothing outside it can be printed,
+and values clip at 96 characters.
 
 Var names are 1–64 ASCII alphanumerics/underscores and are stored upper-cased
 (`Database::set_var` upstream). Names containing `TOKEN`, `KEY`, `SECRET`,
@@ -133,17 +158,22 @@ cp .env.example .env
 ### Values that deliberately stay in the worker
 
 Upstream keeps a handful of constants that only the byte-level / MTProto side
-needs. They are **not** mirrored into `sudo_vars`, `/env` or the control plane,
-because the isolate never uses them and putting them in chat would only widen the
-blast radius:
+needs. `lib/env.js` exports them under their upstream names so a ported handler
+links, but they are resolved **only** from the deploy environment: they are not
+in `ENV_SNAPSHOT_KEYS`, never settable with `/set_var` (the secret-name filter
+refuses `IMGBB_API_KEY`, `ADMIN_KEY`, …) and no control-plane module uses them.
 
 | Upstream constant | Where it belongs | Why the isolate does not read it |
 | --- | --- | --- |
 | `BYPASS_URL` | runtime `.env` | the isolate never downloads media; it enqueues `runtime.download` |
 | `ADMIN_KEY` | runtime `.env` | worker admin API key, not a chat-tunable knob |
 | `MINIAPP_URL` | runtime `.env` | the WebApp is served by the runtime host, not by a function |
-| `IMGBB_API_KEY` / `CATBOX_*` | runtime `.env` | upload credentials for the media worker (and blocked by `sudo_secret_var`) |
+| `IMGBB_API_KEY` / `CATBOX_USERHASH` | runtime `.env` | upload credentials for the media worker (blocked by `sudo_secret_var`) |
 | `API_ID` / `API_HASH` / `STRING_SESSIONS` | runtime `.env` | MTProto credentials — the isolate has no `getFile` access at all |
+
+The isolate's own environment is therefore small: `OWNER_ID`, `SECRET_KEY` (or
+`RUNTIME_SHARED_SECRET`), `ERROR_LOG_CHANNEL` and the media URLs. Everything
+else is either `sudo_vars` or the worker's `.env`.
 
 The control plane only carries data an operator can reasonably change from chat;
 everything above is a deployment secret for the host that owns the socket.
@@ -169,7 +199,7 @@ These are **not required** for the bot to run:
 
 ```bash
 npm test                        # 277 tests, no network, no secrets
-node scripts/audit_replies.mjs   # 510 dispatches → answered/silent/errors
+node scripts/audit_replies.mjs   # 508 dispatches → answered/silent/errors
 npx tgcloud diff                # shows exactly what will deploy
 curl https://<deployment>/health # { ok: true, playback: "not_checked" }
 ```

@@ -1,4 +1,5 @@
 import { parseCommand, OWNER_ONLY_COMMANDS } from '../lib/commands.js';
+import { getBotUsername } from '../lib/env.js';
 import {
   buildStartKeyboard,
   buildGroupStartPanel,
@@ -113,7 +114,7 @@ async function handleMessageImpl(message, ctx = {}) {
   const chatId = message.chat?.id;
   const userId = message.from?.id;
   const text = message.text || message.caption || '';
-  const botUsername = ctx.botUsername || 'ChisaBot';
+  const botUsername = ctx.botUsername || (await getBotUsername(ctx.api)) || 'ChisaBot';
 
   const parsed = parseCommand(text, botUsername);
   if (!parsed) {

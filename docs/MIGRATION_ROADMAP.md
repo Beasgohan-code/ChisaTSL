@@ -15,7 +15,7 @@ _References to `src/...` and `strings/...` point at the upstream `Beasgohan-code
 - Duplicate event protection & auto-advance Now Playing UI (`tgcloud/endpoints/runtime_event.js`).
 
 ## Phase 2 — Exact UI, Callbacks & Full Command Surface ✅
-- **255 canonical commands / 328 aliases**, regenerated from `strings/cmds/en.yml` plus every
+- **254 canonical commands / 326 aliases**, regenerated from `strings/cmds/en.yml` plus every
   `match cmd` arm in the ten upstream plugin modules — see `docs/COMMAND_INVENTORY.md`.
 - Every command has a handler and a permission scope (`public` / `admin` / `sudo`) in
   `tgcloud/lib/dispatch.js`; `UNHANDLED_COMMANDS` is empty.
@@ -35,7 +35,7 @@ _References to `src/...` and `strings/...` point at the upstream `Beasgohan-code
   upstream `usable_translation` placeholder checks; premium emoji registry (150 IDs
   + Fiona packs), `rich_md`, `truncate_html`, `ui_cards`, activity cards ported 1:1.
 - Every command answers: `tgcloud/lib/replies.js` plus denial replies; verified by
-  `node scripts/audit_replies.mjs` (**510/510 dispatches answered, 0 silent**).
+  `node scripts/audit_replies.mjs` (**508/508 dispatches answered, 0 silent**).
 - Live group behaviour wired: locks delete (all 17 `chat_locks::LOCK_TYPES`), blacklisted
   words/sticker packs delete or punish, anti-abuse/NSFW/bio-link guards fire, antiflood v2
   (`antiflood_v2`: consecutive + timer window, `ban|mute|kick|delete|tban|tmute`, `/clearflood`

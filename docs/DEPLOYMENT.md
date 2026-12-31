@@ -33,7 +33,7 @@ npx tgcloud push
 
 ```bash
 npm test                         # 277 tests on real in-memory node:sqlite
-node scripts/audit_replies.mjs   # 510 dispatches: answered/silent/errors
+node scripts/audit_replies.mjs   # 508 dispatches: answered/silent/errors
 ```
 
 5. Smoke-test a handler in the cloud:

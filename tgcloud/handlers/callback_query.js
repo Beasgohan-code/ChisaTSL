@@ -36,6 +36,7 @@ import { preloadLanguage, t, tr, trf } from '../lib/i18n.js';
 import { fmtSecs, mainRows, menuPagesRows, pbtn } from '../lib/panels.js';
 import { voteSkip } from '../lib/cmd_music.js';
 import { nowPlayingReply } from '../lib/replies.js';
+import { getBotUsername } from '../lib/env.js';
 import { captureError } from '../lib/error_log.js';
 import {
   clearErrors, deleteError, errorClearPrompt, errorDetailCard, errorListCard, listErrors,
@@ -139,7 +140,7 @@ async function handleCallbackQueryImpl(query, ctx = {}) {
   const messageId = query.message?.message_id;
   const api = ctx.api;
   const db = ctx.db;
-  const botUsername = ctx.botUsername || 'ChisaBot';
+  const botUsername = ctx.botUsername || (await getBotUsername(api)) || 'ChisaBot';
 
   const editMarkup = async (reply_markup) => {
     if (api?.editMessageReplyMarkup) {
