@@ -206,10 +206,17 @@ test('sudo layer persists owner state', async () => {
   const list = await handleMessage(messageFor('sudolist', SUDO_USER), { api, db });
   assert.deepEqual(list.users, [SUDO_USER, 444]);
 
-  const gban = await handleMessage(messageFor('gban', SUDO_USER), { api, db });
-  assert.equal(gban.applied, true);
+  // 444 is a sudoer now, so a global ban must refuse it as protected.
+  const protectedTarget = await handleMessage(messageFor('gban', SUDO_USER), { api, db });
+  assert.equal(protectedTarget.state, 'protected');
+
+  const gbanMsg = messageFor('gban', SUDO_USER);
+  gbanMsg.reply_to_message.from.id = 555;
+  const gban = await handleMessage(gbanMsg, { api, db });
+  assert.equal(gban.state, 'applied');
+  assert.equal(gban.user_id, 555);
   const blocked = await handleMessage(messageFor('gbanned', SUDO_USER), { api, db });
-  assert.deepEqual(blocked.users, [444]);
+  assert.deepEqual(blocked.users, [555]);
 
   const setVar = await handleMessage({ ...messageFor('set_var', SUDO_USER), text: '/set_var FOO bar' }, { api, db });
   assert.equal(setVar.saved, true);

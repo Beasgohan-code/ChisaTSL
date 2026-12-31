@@ -609,6 +609,31 @@ Telegram Serverless isolate cannot spawn a subprocess, so a real command is
 refused with the upstream error template (`<code>Error: …</code>`) naming the
 reason — no shell, no timeout path, nothing executed.
 
+### Global actions (`/gban`, `/gmute`, `/gbanned`, `/globalstatus`, bulk clear)
+
+`global_actions.rs`. One policy row per user (`global_bans` / `global_mutes`,
+`reason` ≤ 240 characters folded to one line), and the answers are the upstream
+`gban_*` templates:
+
+- `/gban <id|reply> [reason]` refuses a self-target (`gban_1`), the bot itself
+  (`gban_2`), protected owners/sudoers (`sudo_cannot_gban_owner`) and a
+  duplicate (`gban_4`); a real ban answers `gban_6` with the served-group count.
+- `/ungban <id>` answers `gban_7` when nothing is stored and `gban_9` otherwise.
+- `/gbanned` renders `sudo_title_gbanned_users` + the id list, or `gban_10`.
+- `/gmute`, `/ungmute`, `/gmuted` mirror the same guards over
+  `manage_toggle_set`.
+- `/globalstatus <id>` prints that user's policy, reason and actor;
+  `/globalstatus` alone and `/globalactions` print the two counters.
+- `/ungbanall` / `/ungmuteall` are **two-step**: the first call stores a random
+  token in `chat_settings[bulk_confirm:<kind>]` bound to the chat and operator
+  for 120 s, the second call with that token clears the table and burns it. A
+  wrong, reused, expired or other-chat token only issues a fresh token.
+
+Enforcement follows `global_actions::enforce_message`: a banned or muted
+sender's group message is deleted before any other enforcement stage
+(`enforced_delete`, `kind` = `ban`/`mute`), owners and sudoers are never
+touched, and a banned user who presses a command in private gets `cb_gbanned`.
+
 ### Owner tier (`OWNER_ID`)
 
 `sudo/mod.rs:26` keeps nine commands owner-only (`OWNER_ONLY`): `addsudo`,

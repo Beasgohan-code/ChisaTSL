@@ -6,7 +6,7 @@
 import { usage, resolveTarget, escapeHtmlText } from './cmd_helpers.js';
 import { tr, trf } from './i18n.js';
 import { pe } from './premium_emoji.js';
-import { configWithDefault } from './config.js';
+import { configWithDefault, ownerIds } from './config.js';
 
 async function say(ctx, text) {
   if (ctx.api?.sendMessage) {
@@ -145,37 +145,172 @@ export async function handleVars(ctx) {
     : { ok: true, action: 'get_var', key, name: key, value: null, state: 'not_set' };
 }
 
+/** `global_actions::HELP` — one line, 240 characters, HTML comes from the caller. */
+export const GLOBAL_REASON_MAX = 240;
+
+/** Normalise a free-text global-action reason (`global_actions.rs` target_input). */
+export function globalReason(raw) {
+  const line = String(raw ?? '').replace(/\s+/g, ' ').trim();
+  if (!line) return null;
+  return line.length > GLOBAL_REASON_MAX ? line.slice(0, GLOBAL_REASON_MAX) : line;
+}
+
+/** Sudoers and configured owners are protected from global actions. */
+async function isProtectedTarget(ctx, userId) {
+  if (ctx.db?.get) {
+    const sudo = await ctx.db.get('SELECT user_id FROM sudo_users WHERE user_id = ?', [userId]);
+    if (sudo) return true;
+  }
+  return (await ownerIds(ctx.db)).includes(Number(userId));
+}
+
+/** How many groups this bot serves — the `{1}` of `gban_6`/`gban_9`. */
+async function servedChats(ctx) {
+  if (!ctx.db?.get) return 0;
+  const row = await ctx.db.get('SELECT COUNT(*) AS c FROM chats WHERE chat_id < 0');
+  return Number(row?.c ?? 0);
+}
+
+/**
+ * `/gban`, `/ungban`, `/gbanned`, `/gmute`, `/ungmute`, `/gmuted`,
+ * `/ungmuteall`, `/ungbanall`, `/globalstatus`, `/globalactions`.
+ *
+ * `global_actions.rs` keeps one policy row per user, protects owners/sudoers
+ * and the bot, records a one-line reason (240 chars) and refuses a
+ * self-target. The answers are the upstream `gban_*` strings.
+ */
 export async function handleGlobalPolicies(ctx) {
   const { canonical, args } = ctx;
-  if (canonical === 'globalstatus' || canonical === 'globalactions') {
+  const kind = canonical === 'gmute' || canonical === 'ungmute' || canonical === 'gmuted'
+    ? 'mute'
+    : 'ban';
+  const table = kind === 'mute' ? 'global_mutes' : 'global_bans';
+
+  if (canonical === 'globalactions') {
     const bans = await allUsers(ctx, 'global_bans');
     const mutes = await allUsers(ctx, 'global_mutes');
-    return { ok: true, action: canonical, gbanned: bans, gmuted: mutes };
+    return { ok: true, action: canonical, gbanned: bans.length, gmuted: mutes.length };
   }
-  const table = canonical === 'gmute' || canonical === 'ungmute' || canonical === 'gmuted'
-    ? 'global_mutes'
-    : 'global_bans';
+
+  if (canonical === 'globalstatus') {
+    const target = resolveTarget(ctx.message, args, ctx.usernameLookup);
+    if (!target) {
+      const bans = await allUsers(ctx, 'global_bans');
+      const mutes = await allUsers(ctx, 'global_mutes');
+      return { ok: true, action: canonical, gbanned: bans.length, gmuted: mutes.length };
+    }
+    const rows = ctx.db?.all
+      ? await ctx.db.all(
+        `SELECT user_id, reason, added_by, created_at FROM ${table} WHERE user_id = ?`,
+        [target.userId],
+      )
+      : [];
+    const row = rows[0] ?? null;
+    return {
+      ok: true,
+      action: canonical,
+      kind,
+      user_id: target.userId,
+      state: row ? 'active' : 'absent',
+      reason: row?.reason ?? null,
+      added_by: row ? Number(row.added_by) : null,
+      created_at: row ? Number(row.created_at) : null,
+    };
+  }
+
   if (canonical === 'gbanned' || canonical === 'gmuted') {
     return { ok: true, action: canonical, users: await allUsers(ctx, table) };
   }
+
+  // Bulk clear keeps upstream's one-use confirmation token: the first call
+  // hands out a token, the second (same chat, same operator, 120s) clears.
   if (canonical === 'ungmuteall' || canonical === 'ungbanall') {
+    const confirmKey = `bulk_confirm:${kind}`;
+    const stored = ctx.db?.get
+      ? await ctx.db.get('SELECT value FROM chat_settings WHERE chat_id = ? AND key = ?', [ctx.chatId, confirmKey])
+      : null;
+    let pending = null;
+    try {
+      pending = stored?.value ? JSON.parse(stored.value) : null;
+    } catch {
+      pending = null;
+    }
+    const token = args.trim();
+    const valid = Boolean(
+      token && pending
+      && pending.token === token
+      && Number(pending.owner) === Number(ctx.userId)
+      && Number(pending.expires) > Date.now(),
+    );
+    if (!valid) {
+      const fresh = String(Math.floor(Math.random() * 0xffffffff).toString(16).padStart(8, '0'));
+      await ctx.db?.run?.(
+        `INSERT INTO chat_settings (chat_id, key, value, updated_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT(chat_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+        [ctx.chatId, confirmKey, JSON.stringify({
+          token: fresh, owner: Number(ctx.userId), expires: Date.now() + 120_000, kind,
+        }), Date.now()],
+      );
+      return {
+        ok: false, action: canonical, state: 'confirm', kind, token: fresh, expires_sec: 120,
+      };
+    }
+    const before = await allUsers(ctx, table);
     await ctx.db?.run?.(`DELETE FROM ${table}`);
-    return { ok: true, action: canonical, cleared: true };
+    await ctx.db?.run?.('DELETE FROM chat_settings WHERE chat_id = ? AND key = ?', [ctx.chatId, confirmKey]);
+    return { ok: true, action: canonical, state: 'cleared', kind, cleared: before.length };
   }
+
   const target = resolveTarget(ctx.message, args, ctx.usernameLookup);
   // `sudo/mod.rs:826` — missing target answers `sudo_usage_user_id`.
   if (!target) return { ok: false, action: canonical, error: 'usage', usage_key: 'sudo_usage_user_id' };
+
+  const reason = globalReason(target.reason);
   const isRemoval = canonical === 'ungban' || canonical === 'ungmute';
   if (isRemoval) {
+    const existing = ctx.db?.get
+      ? await ctx.db.get(`SELECT user_id FROM ${table} WHERE user_id = ?`, [target.userId])
+      : null;
+    if (!existing) {
+      return { ok: false, action: canonical, state: 'not_banned', user_id: target.userId };
+    }
     await ctx.db?.run?.(`DELETE FROM ${table} WHERE user_id = ?`, [target.userId]);
-    return { ok: true, action: canonical, user_id: target.userId, removed: true };
+    return {
+      ok: true, action: canonical, state: 'removed', user_id: target.userId, chats: await servedChats(ctx),
+    };
+  }
+
+  // Guards mirror `global_actions.rs` target_input: self, the bot, and
+  // protected owner/sudo users.
+  if (Number(target.userId) === Number(ctx.userId)) {
+    return { ok: false, action: canonical, state: 'self', user_id: target.userId };
+  }
+  const me = await ctx.api?.getMe?.();
+  if (me?.id && Number(target.userId) === Number(me.id)) {
+    return { ok: false, action: canonical, state: 'bot', user_id: target.userId };
+  }
+  if (await isProtectedTarget(ctx, target.userId)) {
+    return { ok: false, action: canonical, state: 'protected', user_id: target.userId };
+  }
+
+  const existing = ctx.db?.get
+    ? await ctx.db.get(`SELECT user_id FROM ${table} WHERE user_id = ?`, [target.userId])
+    : null;
+  if (existing) {
+    return { ok: false, action: canonical, state: 'already', user_id: target.userId };
   }
   await ctx.db?.run?.(
-    `INSERT INTO ${table} (user_id, reason, added_by, created_at) VALUES (?, ?, ?, ?)
-     ON CONFLICT(user_id) DO UPDATE SET reason = excluded.reason`,
-    [target.userId, null, ctx.userId, Date.now()],
+    `INSERT INTO ${table} (user_id, reason, added_by, created_at) VALUES (?, ?, ?, ?)`,
+    [target.userId, reason, ctx.userId, Date.now()],
   );
-  return { ok: true, action: canonical, user_id: target.userId, applied: true };
+  return {
+    ok: true,
+    action: canonical,
+    state: 'applied',
+    user_id: target.userId,
+    reason,
+    chats: await servedChats(ctx),
+  };
 }
 
 /**

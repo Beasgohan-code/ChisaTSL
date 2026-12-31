@@ -752,25 +752,72 @@ export function renderReply({ canonical, result, lang = 'en', premium = true } =
       return { text: `${pe('CHECK_CIRCLE')} ${trf('sudo_unblocked', lang, [r.user_id ?? ''])}` };
     case 'blockedusers':
       return { text: idList(r.users, 'sudo_title_blocked_users', 'sudo_no_blocked_users', lang) };
-    case 'gban':
-      return { text: trf('manage_toggle_set', lang, ['Global ban', ON_OFF(true, lang)]) };
-    case 'ungban':
-      return { text: trf('manage_toggle_set', lang, ['Global ban', ON_OFF(false, lang)]) };
+    // `global_actions.rs` — upstream `gban_1..gban_11` wording for bans and the
+    // `manage_toggle_set` card for the Rust-only global mutes.
+    case 'gban': {
+      const id = `<code>${r.user_id ?? ''}</code>`;
+      switch (r.state) {
+        case 'self': return { text: tr('gban_1', lang) };
+        case 'bot': return { text: tr('gban_2', lang) };
+        case 'protected': return { text: tr('sudo_cannot_gban_owner', lang) };
+        case 'already': return { text: trf('gban_4', lang, [id]) };
+        default: return { text: trf('gban_6', lang, [id, String(r.chats ?? 0)]) };
+      }
+    }
+    case 'ungban': {
+      const id = `<code>${r.user_id ?? ''}</code>`;
+      if (r.state === 'not_banned') return { text: trf('gban_7', lang, [id]) };
+      return { text: trf('gban_9', lang, [id, String(r.chats ?? 0)]) };
+    }
     case 'gbanned':
-      return { text: Array.isArray(r.users) && r.users.length ? listText(r.users, (u) => `• <code>${u}</code>`, '') : tr('manage_none', lang) };
-    case 'gmute':
-      return { text: trf('manage_toggle_set', lang, ['Global mute', ON_OFF(r.applied ?? true, lang)]) };
+      return {
+        text: Array.isArray(r.users) && r.users.length
+          ? `${tr('sudo_title_gbanned_users', lang)}\n${listText(r.users, (u) => `• <code>${u}</code>`, '')}`
+          : tr('gban_10', lang),
+      };
+    case 'gmute': {
+      const id = `<code>${r.user_id ?? ''}</code>`;
+      switch (r.state) {
+        case 'self': return { text: tr('gban_1', lang) };
+        case 'bot': return { text: tr('gban_2', lang) };
+        case 'protected': return { text: tr('sudo_cannot_gban_owner', lang) };
+        case 'already': return { text: trf('manage_toggle_set', lang, ['Global mute', ON_OFF(true, lang)]) };
+        default: return { text: trf('manage_toggle_set', lang, [`Global mute · ${id}`, ON_OFF(true, lang)]) };
+      }
+    }
     case 'ungmute':
-      return { text: trf('manage_toggle_set', lang, ['Global mute', ON_OFF(false, lang)]) };
+      if (r.state === 'not_banned') {
+        return { text: trf('manage_toggle_set', lang, ['Global mute', ON_OFF(false, lang)]) };
+      }
+      return { text: trf('manage_toggle_set', lang, [`Global mute · <code>${r.user_id ?? ''}</code>`, ON_OFF(false, lang)]) };
     case 'gmuted':
       return { text: Array.isArray(r.users) && r.users.length ? listText(r.users, (u) => `• <code>${u}</code>`, '') : tr('manage_none', lang) };
+    // One-use confirmation: the first call hands out the token, the second clears.
     case 'ungbanall':
+    case 'ungmuteall': {
+      if (r.state === 'confirm') {
+        const key = canonical === 'ungmuteall' ? 'Bulk global mute clear' : 'Bulk global ban clear';
+        return {
+          text: `<b>${key}</b>\nRepeat <code>/${canonical} ${r.token}</code> in this chat within ${
+            r.expires_sec ?? 120}s to clear every policy.\nNo retry, no blind re-run: an expired or reused token changes nothing.`,
+        };
+      }
       return { text: trf('manage_filters_deleted', lang, [r.cleared ?? 0]) };
-    case 'ungmuteall':
-      return { text: trf('manage_filters_deleted', lang, [r.cleared ?? 0]) };
+    }
     case 'globalactions':
-    case 'globalstatus':
       return { text: trf('manage_list_header', lang, ['Global actions', `${r.gbanned ?? 0} bans · ${r.gmuted ?? 0} mutes`]) };
+    case 'globalstatus': {
+      if (r.state === undefined) {
+        return { text: trf('manage_list_header', lang, ['Global actions', `${r.gbanned ?? 0} bans · ${r.gmuted ?? 0} mutes`]) };
+      }
+      const id = `<code>${r.user_id ?? ''}</code>`;
+      const head = `<b>${r.kind === 'mute' ? 'Global mute' : 'Global ban'} · ${id}</b>`;
+      if (r.state === 'absent') return { text: `${head}\nNo active policy.` };
+      const reason = r.reason ? escapeHtml(String(r.reason)) : '<i>no reason</i>';
+      return {
+        text: `${head}\nReason: ${reason}\nBy: <code>${r.added_by ?? ''}</code>`,
+      };
+    }
     case 'blacklist':
     case 'addblacklist':
       return {

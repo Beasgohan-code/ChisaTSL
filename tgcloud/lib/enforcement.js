@@ -86,6 +86,19 @@ async function isAdminUser(api, chatId, userId) {
   }
 }
 
+/**
+ * `global_actions::enforce_message` (`global_actions.rs:225`) — a globally
+ * banned or muted sender's group message is deleted before any other stage.
+ * Returns the policy kind, or `null` when the sender is unaffected.
+ */
+async function globalPolicy(db, userId) {
+  if (!db?.get) return null;
+  const ban = await db.get('SELECT user_id FROM global_bans WHERE user_id = ?', [userId]);
+  if (ban) return 'ban';
+  const mute = await db.get('SELECT user_id FROM global_mutes WHERE user_id = ?', [userId]);
+  return mute ? 'mute' : null;
+}
+
 async function isSudo(db, userId) {
   if (!db?.get) return false;
   return Boolean(await db.get('SELECT user_id FROM sudo_users WHERE user_id = ?', [userId]));
@@ -463,6 +476,17 @@ export async function enforceMessage(api, db, message, { isAdminOverride = null,
   await interruptFlood(db, chatId, userId);
 
   const privileged = isSudoOverride ?? (await isSudo(db, userId));
+  if (!privileged && !message.from?.is_bot) {
+    const policy = await globalPolicy(db, userId);
+    if (policy) {
+      try {
+        await api?.deleteMessage?.({ chat_id: chatId, message_id: message.message_id });
+      } catch {
+        /* the policy still stands even when the delete is refused */
+      }
+      return { action: 'global_deleted', kind: policy };
+    }
+  }
   const approved = await isApproved(db, chatId, userId);
   const anonymousAdmin = Boolean(message.sender_chat && message.sender_chat.id === chatId);
 

@@ -69,10 +69,12 @@ async function isChatBlacklisted(db, chatId) {
 
 async function isUserBlocked(db, userId) {
   if (!db?.get) return false;
-  const blocked = await db.get('SELECT user_id FROM blocked_users WHERE user_id = ?', [userId]);
-  if (blocked) return true;
-  const gbanned = await db.get('SELECT user_id FROM global_bans WHERE user_id = ?', [userId]);
-  return Boolean(gbanned);
+  return Boolean(await db.get('SELECT user_id FROM blocked_users WHERE user_id = ?', [userId]));
+}
+
+async function isUserGbanned(db, userId) {
+  if (!db?.get) return false;
+  return Boolean(await db.get('SELECT user_id FROM global_bans WHERE user_id = ?', [userId]));
 }
 
 async function isCommandDisabled(db, chatId, canonical) {
@@ -117,7 +119,7 @@ export default async function handleMessage(message, ctx = {}) {
     // Non-command traffic still runs through the enforcement loop
     // (locks, blacklisted words/stickers, saved filters, AFK notices).
     const verdict = await enforceMessage(ctx.api, ctx.db, message);
-    if (verdict.action === 'deleted') {
+    if (verdict.action === 'deleted' || verdict.action === 'global_deleted') {
       return { ok: true, ...verdict, action: 'enforced_delete' };
     }
     if (verdict.action !== 'pass') {
@@ -173,7 +175,7 @@ export default async function handleMessage(message, ctx = {}) {
     isAdminOverride: isAdmin,
     isSudoOverride: isSudo,
   });
-  if (verdict.action === 'deleted') {
+  if (verdict.action === 'deleted' || verdict.action === 'global_deleted') {
     return { ok: true, ...verdict, action: 'enforced_delete', canonical: parsed.canonical };
   }
   if (verdict.action === 'filter_reply' || verdict.action === 'afk_reply') {
@@ -183,6 +185,17 @@ export default async function handleMessage(message, ctx = {}) {
   // ── Preflight gates (mirror `handle_message` in src/core/bot/mod.rs) ──
   if (isGroupChat(message) && (await isChatBlacklisted(db, chatId)) && !isSudo) {
     return { ok: true, action: 'ignored_blacklisted_chat', canonical: parsed.canonical };
+  }
+  if ((await isUserGbanned(db, userId)) && !isSudo) {
+    // `cb_gbanned` — a globally banned user is told, not silently dropped.
+    if (api?.sendMessage) {
+      try {
+        await api.sendMessage({ chat_id: chatId, text: tr('cb_gbanned', lang), parse_mode: 'HTML' });
+      } catch {
+        /* ignore delivery errors on refusals */
+      }
+    }
+    return { ok: false, action: 'ignored_gbanned', canonical: parsed.canonical };
   }
   if ((await isUserBlocked(db, userId)) && !isSudo) {
     return { ok: true, action: 'ignored_blocked_user', canonical: parsed.canonical };
