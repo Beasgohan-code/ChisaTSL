@@ -465,6 +465,20 @@ and/or `sudo_broadcast_users` lines.
 the same situation as upstream's non-`mtproto` build — so the command answers
 `sudo_assistant_broadcast_unavailable` and sends nothing.
 
+### Queue panel (`GetQueued <g|c>|<vidid>`, `qdel <idx>|<g|c>`)
+
+`tools/mod.rs:1823-1900`. `GetQueued` renders `queued_tracks_title` with up to
+15 tracks (`▶️` for the head, `•` for the rest, title + `[mm:ss]` + requester),
+`ʀᴇᴍᴏᴠᴇ #n` danger buttons for tracks 2–6 (`qdel n|g|c`) and the
+`queue_back_markup` row (`queue_back_timer <cplay>` + `close`). The `c`
+variant reads the channel saved by `/channelplay` (`chat_settings.linked_channel`).
+An empty queue answers `queue_2` as an alert.
+
+`qdel` needs playback control (`admin_only` alert otherwise), never removes
+index 0 (the playing track) — that path answers `track_not_found` — and on a
+real removal toasts `removed_track {title}` and re-renders the same queue card
+with the remaining tracks and the back row.
+
 ### Control-menu paging (`PanelMarkup`, `MainMarkup`, `Pages Back|…`, `Pages Forw|…`)
 
 `PanelMarkup <vidid>|<chat>` opens the three-page control menu at page 0 and

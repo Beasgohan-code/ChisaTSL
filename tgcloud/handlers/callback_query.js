@@ -767,8 +767,9 @@ export default async function handleCallbackQuery(query, ctx = {}) {
     // track, `ʀᴇᴍᴏᴠᴇ #n` danger buttons for tracks 2..6, then queue_back_markup.
     const rest = data.slice('GetQueued '.length);
     const cplay = rest.split('|')[0] || 'g';
+    // `db.get_cmode(chat_id)` — the linked channel saved by `/channelplay`.
     const targetChat = cplay === 'c'
-      ? Number((await getSetting(db, chatId, 'channel_play', chatId)) || chatId)
+      ? Number((await getSetting(db, chatId, 'linked_channel', chatId)) || chatId)
       : chatId;
     const tracks = db?.all
       ? await db.all(
@@ -817,21 +818,58 @@ export default async function handleCallbackQuery(query, ctx = {}) {
   }
 
   if (data.startsWith('qdel ')) {
-    const [idxRaw, cplay] = data.slice('qdel '.length).split('|');
+    // `tools/mod.rs:1866` — playback control, index 0 is never removable, then
+    // the queue panel is re-rendered.
+    const [idxRaw, cplayRaw] = data.slice('qdel '.length).split('|');
     const idx = Number(idxRaw);
+    const cplay = cplayRaw || 'g';
+    const targetChat = cplay === 'c'
+      ? Number((await getSetting(db, chatId, 'linked_channel', chatId)) || chatId)
+      : chatId;
+    if (!(await canModerate())) {
+      await answer(tr('admin_only', lang), true);
+      return { ok: false, action: 'qdel', error: 'admin_only' };
+    }
     const rows = db?.all
-      ? await db.all('SELECT track_id FROM queues WHERE chat_id = ? ORDER BY position ASC LIMIT 16', [chatId])
+      ? await db.all(
+        'SELECT id, track_id, title FROM queues WHERE chat_id = ? ORDER BY position ASC LIMIT 16',
+        [targetChat],
+      )
       : [];
-    const victim = rows[idx];
-    if (!victim) {
-      await answer(t('queue_empty'), true);
-      return { ok: false, action: 'qdel', error: 'not_found' };
+    const victim = Number.isInteger(idx) && idx > 0 ? rows[idx] : null;
+    if (victim && db?.run) {
+      await db.run('DELETE FROM queues WHERE id = ?', [victim.id]);
+      await answer(trf('removed_track', lang, [escapeHtml(String(victim.title ?? victim.track_id))]));
+    } else {
+      await answer(tr('track_not_found', lang));
     }
-    if (db?.run) {
-      await db.run('DELETE FROM queues WHERE chat_id = ? AND track_id = ?', [chatId, victim.track_id]);
+
+    const tracks = db?.all
+      ? await db.all(
+        'SELECT track_id, title, duration_sec, requested_by_name AS requested_by FROM queues WHERE chat_id = ? ORDER BY position ASC LIMIT 15',
+        [targetChat],
+      )
+      : [];
+    const lines = [trf('queued_tracks_title', lang, [pe('QUEUE_LIST'), tracks.length])];
+    for (const [i, track] of tracks.entries()) {
+      const title = escapeHtml(String(track.title ?? 'Unknown'));
+      const dur = escapeHtml(fmtSecs(Number(track.duration_sec ?? 0)));
+      lines.push(`• <b>${i + 1}.</b> ${title} <code>[${dur}]</code>`);
     }
-    await answer(t('track_removed'));
-    return { ok: true, action: 'qdel', removed: victim.track_id, cplay };
+    const reply_markup = {
+      inline_keyboard: [[
+        pbtn(tr('BACK_BUTTON', lang), `queue_back_timer ${cplay}`, null, 'BACK_ARROW'),
+        pbtn(tr('CLOSE_BUTTON', lang), 'close', 'danger', 'CLOSE'),
+      ]],
+    };
+    if (api?.editMessageText) {
+      await api.editMessageText({
+        chat_id: chatId, message_id: messageId, text: lines.join('\n'), parse_mode: 'HTML', reply_markup,
+      });
+    } else {
+      await editMarkup(reply_markup);
+    }
+    return { ok: true, action: 'qdel', removed: victim ? victim.track_id : null, cplay };
   }
 
   // --- Settings info-alert buttons (exact src/utils/inline.rs callbacks) ---
