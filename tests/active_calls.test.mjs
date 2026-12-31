@@ -228,3 +228,17 @@ test('/reboot clears the chat queue and answers admin_rebooted for moderators', 
   assert.equal(denied.error, 'admin_playback_only');
   assert.match(sink.at(-1).text, /Only admins \/ auth users can control playback/);
 });
+
+test('/restart answers sudo_restarting and dispatches runtime.restart', async () => {
+  const db = await makeDb();
+  const sink = [];
+  const api = makeApi(sink);
+
+  const result = await run(db, api, '/restart');
+  assert.equal(result.action, 'restart');
+  assert.equal(result.delegated, 'runtime.restart');
+  assert.ok(result.job_id, 'the worker is told to restart');
+  const job = await db.get('SELECT type FROM jobs WHERE job_id = ?', [result.job_id]);
+  assert.equal(job.type, 'runtime.restart');
+  assert.match(sink.at(-1).text, /Restarting…/);
+});

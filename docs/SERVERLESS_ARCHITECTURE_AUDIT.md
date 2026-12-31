@@ -80,7 +80,7 @@ Ported control plane (`tgcloud/`), measured in this sandbox:
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Unit/integration suite | `npm test` | **128/128 pass** on real in-memory `node:sqlite` |
+| Unit/integration suite | `npm test` | **129/129 pass** on real in-memory `node:sqlite` |
 | Reply coverage | `node scripts/audit_replies.mjs` | **502/502 dispatches answered, 0 silent, 0 errors** |
 | Command surface | `tests/command_parity.test.mjs` | 321 aliases → 251 canonical, `UNHANDLED_COMMANDS === []` |
 | Callback surface | `tests/callback_ui.test.mjs` | every emitted `callback_data` is dispatched |

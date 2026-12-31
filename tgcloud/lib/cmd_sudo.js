@@ -581,7 +581,21 @@ export async function handleRuntimeAdmin(ctx) {
     assistantcheck: 'runtime.assistant_check',
     assistanthelp: 'runtime.assistant_help',
   };
-  return { ok: true, action: ctx.canonical, delegated: map[ctx.canonical], layer: 'runtime' };
+  const type = map[ctx.canonical];
+  let job = null;
+  try {
+    // The persistent worker owns the process; the isolate only dispatches.
+    job = await ctx.enqueueJob(type, { command: ctx.canonical, args: ctx.args });
+  } catch {
+    job = null;
+  }
+  return {
+    ok: true,
+    action: ctx.canonical,
+    delegated: type,
+    job_id: job?.job_id ?? null,
+    layer: 'runtime',
+  };
 }
 
 /**
