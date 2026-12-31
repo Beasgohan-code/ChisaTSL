@@ -4,9 +4,20 @@ _References to `src/...` and `strings/...` point at the upstream `Beasgohan-code
 
 Generated from `strings/cmds/en.yml` plus every `match cmd` arm in the Multi-MusicBot Rust sources.
 Verify with `npm test` (`tests/command_parity.test.mjs`) and
-`node scripts/audit_replies.mjs` (502 dispatches, 0 silent). The `Handler` column
+`node scripts/audit_replies.mjs` (506 dispatches, 0 silent). The `Handler` column
 means a wired dispatcher entry; the reply text for each command is rendered by
 `tgcloud/lib/replies.js` from the upstream string keys.
+
+## Command prefixes
+
+`parse_command_full` (`src/core/bot/mod.rs:28`) accepts any of `/`, `.`, `!`, `%`,
+`,`, `@`, `#`. Every prefix routes the same canonical command, so `!skip 2`,
+`#skip 2`, `,play faded`, `%playforce faded` and `@play faded` all work; `@all`
+and `@admins` are captured earlier as the tag-all and report triggers, and a
+mention like `#Song_Queued` (the bot's own log card) is not a command. This repo
+keeps one documented restriction on top of upstream: the `.` prefix only admits
+the side-effect-free family in `DOT_PREFIX_ALLOWED` (`afk`, `brb`, `filters`,
+`notes`, `get`, …), so `.play` stays `null` (`tests/serverless.test.mjs`).
 
 ## admin
 

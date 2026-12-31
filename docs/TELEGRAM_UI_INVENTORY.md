@@ -349,6 +349,9 @@ runtime supplies `botId`), and only then persists `raid`. `/joinrequest` stays a
 
 `tgcloud/lib/replies.js` renders an answer for **every** command result:
 
+- commands are recognised with any of the upstream prefixes (`/`, `.`, `!`, `%`,
+  `,`, `@`, `#`); `@all`/`@admins` stay the tag-all and report triggers, and the
+  `.` prefix keeps its side-effect-free allowlist;
 - permission refusals answer with `sudo_only`, `admin_only`, `disabled_command`,
   `maintenance_mode`;
 - usage errors answer with `manage_usage` / per-command `manage_usage_*`;

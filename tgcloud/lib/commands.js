@@ -260,6 +260,9 @@ export const COMMAND_ALIASES = Object.freeze({
   'whitelistchat': 'whitelistchat',
 });
 
+/** Every character `parse_command_full` accepts as a command prefix. */
+export const COMMAND_PREFIXES = Object.freeze(new Set(['/', '.', '!', '%', ',', '@', '#']));
+
 const DOT_PREFIX_ALLOWED = new Set([
   'afk', 'brb', 'flood', 'setflood', 'setfloodtimer', 'floodmode', 'clearflood',
   'setdelay', 'editdelay', 'mediadelay', 'guard', 'permit', 'unpermit', 'permitlist',
@@ -335,8 +338,11 @@ export function parseCommand(text, botUsername = '') {
     return { raw: 'off', canonical: 'afk', args: trimmed.slice(3).trim(), prefix: '' };
   }
 
+  // `bot::PREFIXES` (`src/core/bot/mod.rs:28`) — `/`, `.`, `!`, `%`, `,`, `@`, `#`.
+  // The repo keeps its documented restriction that only a small, side-effect-free
+  // family may use the `.` prefix (`tests/serverless.test.mjs`).
   const prefix = trimmed[0];
-  if (prefix !== '/' && prefix !== '.') return null;
+  if (!COMMAND_PREFIXES.has(prefix)) return null;
 
   const firstSpace = trimmed.indexOf(' ');
   const token = firstSpace === -1 ? trimmed.slice(1) : trimmed.slice(1, firstSpace);
