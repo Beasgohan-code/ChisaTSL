@@ -116,8 +116,8 @@ test('player caption & 6-row keyboard preserve Chisa presentation and Stop icon'
     richKb.inline_keyboard.map((row) => row.map((b) => b.callback_data)),
     [
       ['GetTimer'],
-      ['ADMIN Pp|-100123', 'ADMIN Skip|-100123'],
-      ['ADMIN Replay|-100123', 'ADMIN Stop|-100123'],
+      ['ADMIN Pp|-100123|m', 'ADMIN Skip|-100123|m'],
+      ['ADMIN Replay|-100123|m', 'ADMIN Stop|-100123|m'],
       ['add_playlist vid1', 'AutoplayToggle|-100123'],
       ['PanelMarkup vid1|-100123', 'GetSuggestions|-100123'],
       ['GetQueued g|vid1', 'close'],

@@ -32,7 +32,7 @@ npx tgcloud push
 4. Verify locally before pushing (no network, no secrets):
 
 ```bash
-npm test                         # 274 tests on real in-memory node:sqlite
+npm test                         # 277 tests on real in-memory node:sqlite
 node scripts/audit_replies.mjs   # 510 dispatches: answered/silent/errors
 ```
 
@@ -55,7 +55,7 @@ npx tgcloud run handlers/callback_query '{ id: "1", data: "GetTimer", message: {
 | `/lang` | 50 native names, selection persists and re-renders in the new locale |
 | `/ping` | `ping_check_title` + uptime + Support button |
 | `/play <song>` in a group with an active VC | `play_1` acknowledgement, then a runtime job; **playback itself is runtime-side** |
-| Player panel | 6 rows, `GetTimer`, `ADMIN Pp\|…`, `ADMIN Stop\|…`, `close` |
+| Player panel | 6 rows, `GetTimer`, `ADMIN Pp\|…\|m`, `ADMIN Stop\|…\|m`, `close` |
 | `/queue`, `/settings` taps | toasts/alerts localized (`audio_quality_set`, `settings_admin_only`, …) |
 
 ## 3. Environment Variables (Persistent Music Runtime Only)

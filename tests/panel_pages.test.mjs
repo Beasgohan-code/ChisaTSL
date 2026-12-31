@@ -94,17 +94,17 @@ test('page 0 shows the transport row, page 1 the mute/shuffle row', async () => 
   await press(db, api, `Pages Forw|2|vidid|${CHAT_ID}`); // wraps to page 0
   let rows = lastMarkup(sink).reply_markup.inline_keyboard;
   assert.deepEqual(rows[0].map((b) => b.callback_data), [
-    `ADMIN Pp|${CHAT_ID}`, `ADMIN Skip|${CHAT_ID}`, `ADMIN Stop|${CHAT_ID}`,
+    `ADMIN Pp|${CHAT_ID}|0`, `ADMIN Skip|${CHAT_ID}|0`, `ADMIN Stop|${CHAT_ID}|0`,
   ]);
   assert.equal(rows[0][0].text, 'ʀᴇsᴜᴍᴇ', 'the paused session flips the button');
 
   await press(db, api, `Pages Forw|0|vidid|${CHAT_ID}`); // page 1
   rows = lastMarkup(sink).reply_markup.inline_keyboard;
   assert.deepEqual(rows[0].map((b) => b.callback_data), [
-    `ADMIN Mute|${CHAT_ID}`, `ADMIN Unmute|${CHAT_ID}`,
+    `ADMIN Mute|${CHAT_ID}|1`, `ADMIN Unmute|${CHAT_ID}|1`,
   ]);
   assert.deepEqual(rows[1].map((b) => b.callback_data), [
-    `ADMIN Shuffle|${CHAT_ID}`, `VSkip|${CHAT_ID}`,
+    `ADMIN Shuffle|${CHAT_ID}|1`, `VSkip|${CHAT_ID}`,
   ]);
 });
 
@@ -127,4 +127,65 @@ test('PanelMarkup, MainMarkup and Pages ignore the embedded chat id', async () =
   const main = await press(db, api, `MainMarkup vidid|${OTHER_CHAT}`);
   assert.equal(main.action, 'MainMarkup');
   assert.equal(main.vidid, 'vidid');
+});
+
+test('an ADMIN press re-renders the panel it came from', async () => {
+  const db = await makeDb();
+  const sink = [];
+  const api = makeApi(sink);
+
+  // Page 0, paused session → the press resumes, so the button must offer Pause.
+  const resume = await press(db, api, `ADMIN Pp|${CHAT_ID}|0`);
+  assert.equal(resume.panel_refreshed, true);
+  let page0 = lastMarkup(sink).reply_markup.inline_keyboard;
+  assert.equal(page0[0][0].text, 'ᴘᴀᴜsᴇ');
+  assert.equal(page0[0][0].callback_data, `ADMIN Pp|${CHAT_ID}|0`);
+  assert.equal(page0.length, 3, 'page 0 keeps its three rows');
+
+  // Pressing it again pauses, and the same keyboard flips back to Resume.
+  await press(db, api, `ADMIN Pp|${CHAT_ID}|0`);
+  page0 = lastMarkup(sink).reply_markup.inline_keyboard;
+  assert.equal(page0[0][0].text, 'ʀᴇsᴜᴍᴇ');
+
+  // Page 1 → the mute/unmute row, not the transport row.
+  const mute = await press(db, api, `ADMIN Mute|${CHAT_ID}|1`);
+  assert.equal(mute.panel_refreshed, true);
+  const page1 = lastMarkup(sink).reply_markup.inline_keyboard;
+  assert.deepEqual(page1[0].map((b) => b.callback_data), [`ADMIN Mute|${CHAT_ID}|1`, `ADMIN Unmute|${CHAT_ID}|1`]);
+
+  // `m` → the full six-row player keyboard.
+  const skip = await press(db, api, `ADMIN Replay|${CHAT_ID}|m`);
+  assert.equal(skip.panel_refreshed, true);
+  const main = lastMarkup(sink).reply_markup.inline_keyboard;
+  assert.equal(main.length, 6);
+  assert.equal(main[0][0].callback_data, 'GetTimer');
+});
+
+test('a legacy ADMIN callback without a page refreshes nothing', async () => {
+  const db = await makeDb();
+  const sink = [];
+  const api = makeApi(sink);
+
+  const res = await press(db, api, `ADMIN Pp|${CHAT_ID}`);
+  assert.equal(res.admin_action, 'Pp');
+  assert.equal(res.panel_refreshed, false);
+  assert.equal(sink.filter((item) => item.kind === 'markup').length, 0,
+    'an old message keeps its keyboard untouched');
+  // The state still moved, so the next render is correct.
+  const session = await db.get('SELECT status FROM playback_sessions WHERE chat_id = ?', [CHAT_ID]);
+  assert.equal(session.status, 'playing');
+});
+
+test('nothing playing means nothing to refresh', async () => {
+  const db = await makeDb();
+  await db.run(
+    'UPDATE playback_sessions SET status = ?, current_track_json = NULL WHERE chat_id = ?',
+    ['idle', CHAT_ID],
+  );
+  const sink = [];
+  const api = makeApi(sink);
+
+  const res = await press(db, api, `ADMIN Stop|${CHAT_ID}|0`);
+  assert.equal(res.panel_refreshed, false);
+  assert.equal(sink.filter((item) => item.kind === 'markup').length, 0);
 });

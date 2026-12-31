@@ -5,7 +5,7 @@ point at the upstream `Beasgohan-code/Multi-MusicBot` repository at commit `b12a
 not at this repo. Everything below is implemented in `tgcloud/` and covered by
 `npm test`._
 
-Last verified: 274 tests green (`npm test`), `node scripts/audit_replies.mjs` →
+Last verified: 277 tests green (`npm test`), `node scripts/audit_replies.mjs` →
 **510/510 dispatches answered, 0 silent, 0 errors**.
 
 ## 1. String catalogue (all 50 locales)
@@ -120,8 +120,8 @@ Keyboard = `rich_panels::main_rows`, **6 rows**, labels from `panel_btn_*` /
 | Row | Buttons (`callback_data`) |
 | --- | --- |
 | 1 | `00:00 ◉————————— 03:20` → `GetTimer` |
-| 2 | `ᴘᴀᴜsᴇ`/`ʀᴇsᴜᴍᴇ` → `ADMIN Pp\|<chat>`, `sᴋɪᴘ` → `ADMIN Skip\|<chat>` |
-| 3 | `ʀᴇᴘʟᴀʏ` → `ADMIN Replay\|<chat>`, `sᴛᴏᴘ` (danger) → `ADMIN Stop\|<chat>` |
+| 2 | `ᴘᴀᴜsᴇ`/`ʀᴇsᴜᴍᴇ` → `ADMIN Pp\|<chat>\|m`, `sᴋɪᴘ` → `ADMIN Skip\|<chat>\|m` |
+| 3 | `ʀᴇᴘʟᴀʏ` → `ADMIN Replay\|<chat>\|m`, `sᴛᴏᴘ` (danger) → `ADMIN Stop\|<chat>\|m` |
 | 4 | `ᴘʟᴀʏʟɪsᴛ` → `add_playlist <vidid>`, `ᴀᴜᴛᴏ : ᴏɴ/ᴏғғ` → `AutoplayToggle\|<chat>` |
 | 5 | `ᴍᴇɴᴜ` → `PanelMarkup <vidid>\|<chat>`, `sᴜɢɢᴇsᴛ` → `GetSuggestions\|<chat>` |
 | 6 | `ǫᴜᴇᴜᴇ` → `GetQueued g\|<vidid>`, `ᴄʟᴏsᴇ` → `close` |
@@ -140,13 +140,23 @@ Controls menu = `rich_panels::menu_pages_rows`, 3 pages, nav row
 `ᴘʀᴇᴠ` → `Pages Back|<page>|<vidid>|<chat>`, `ʙᴀᴄᴋ` (HOME icon) →
 `MainMarkup <vidid>|<chat>`, `ɴᴇxᴛ` → `Pages Forw|<page>|<vidid>|<chat>`:
 
-- page 0: `Pp`, `Skip`, `Stop` / `GetQueued g|…`, `ADMIN Loop|<chat>`
+- page 0: `Pp`, `Skip`, `Stop` / `GetQueued g|…`, `ADMIN Loop|<chat>|<page>`
 - page 1: `Mute` (danger), `Unmute` (success) / `Shuffle`, `VSkip|<chat>`
 - page 2: `-10s` (`ADMIN 1`), `+10s` (`ADMIN 2`) / `-30s` (`ADMIN 3`), `+30s` (`ADMIN 4`)
 
 All `ADMIN` actions enqueue a persistent-runtime job (`runtime.toggle_pause`,
 `runtime.skip`, `runtime.stop`, `runtime.replay`, `runtime.seek`, …) — the isolate
 never claims audible playback.
+
+Every `ADMIN` callback carries the panel it was pressed on as a third field
+(`m` = the six-row player, `0`/`1`/`2` = the controls-menu page), so the isolate
+can re-render **that** keyboard in place after acting: the ⏯ label, the mute
+state and the seek row always describe the state the press just produced,
+instead of going stale until the next `Pages`/`PanelMarkup` press. The refresh
+is keyboard-only (the caption belongs to the runtime), best-effort (an edit
+failure never fails the action) and skipped when the press ended playback, since
+there is then no panel to describe. Callbacks sent before the page field existed
+(`ADMIN Pp|<chat>`) still work — they just leave their keyboard untouched.
 
 ## 6. Settings panel (`settings_helper` / `/settings`)
 
@@ -550,7 +560,7 @@ keyboard's own nav row is re-stamped with the new page (`ᴘʀᴇᴠ` / `ʙᴀ�
 `MainMarkup` / `ɴᴇxᴛ`). All three ignore the chat id carried in the callback
 data — the panel's chat is authoritative (`admins/mod.rs:573-615`).
 
-### Now-playing panel transport (`ADMIN <action>|<chat_id>`)
+### Now-playing panel transport (`ADMIN <action>|<chat_id>|<page>`)
 
 The panel's transport row is `admins/mod.rs:677`. The embedded chat id is
 ignored — the panel's own chat is authoritative — and the caller must have
@@ -811,7 +821,8 @@ Transport accepted`, `#Playback_Not_Accepted`, `#Voice_Released`, `#Voice_Action
   `SD_480p`, `HD_720p`, `FHD_1080p`, `QHD_2K`, `UHD_4K`, `SEARCHANSWER`,
   `AUTHANSWER`, `PLAYTYPEANSWER`, `CMANSWER`, `COMMANDANSWER`, `INSTANTPLAYANSWER`
 - Language: `LG`, `languages:<code>`
-- Player: `GetTimer`, `ADMIN <Pp|Skip|Replay|Stop|Mute|Unmute|Shuffle|Loop|1..4>|<chat>`,
+- Player: `GetTimer`, `ADMIN <Pp|Skip|Replay|Stop|Mute|Unmute|Shuffle|Loop|1..4>|<chat>|<page>`
+  (`<page>` = `m` for the player, `0`..`2` for the controls menu; absent on pre-refresh messages),
   `VSkip|<chat>`, `add_playlist <vidid>`, `AutoplayToggle|<chat>`,
   `plplay a`, `plplay v`,
   `PanelMarkup <vidid>|<chat>`, `MainMarkup <vidid>|<chat>`,

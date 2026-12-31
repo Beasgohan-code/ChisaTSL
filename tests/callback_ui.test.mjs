@@ -572,7 +572,7 @@ test('player panel callbacks map to runtime jobs and page navigation', async () 
   );
   assert.equal(panel.action, 'PanelMarkup');
   const panelMarkup = sink.filter((c) => c.method === 'editMessageReplyMarkup').pop().params.reply_markup;
-  assert.equal(panelMarkup.inline_keyboard[0][0].callback_data, `ADMIN Pp|${CHAT_ID}`);
+  assert.equal(panelMarkup.inline_keyboard[0][0].callback_data, `ADMIN Pp|${CHAT_ID}|0`);
 
   const next = await handleCallbackQuery(
     { id: 'p6', data: `Pages Forw|0|v1|${CHAT_ID}`, message: { chat: { id: CHAT_ID }, message_id: 3 }, from: { id: 2 } },
@@ -580,7 +580,7 @@ test('player panel callbacks map to runtime jobs and page navigation', async () 
   );
   assert.equal(next.page, 1);
   const nextMarkup = sink.filter((c) => c.method === 'editMessageReplyMarkup').pop().params.reply_markup;
-  assert.equal(nextMarkup.inline_keyboard[0][0].callback_data, `ADMIN Mute|${CHAT_ID}`);
+  assert.equal(nextMarkup.inline_keyboard[0][0].callback_data, `ADMIN Mute|${CHAT_ID}|1`);
 
   const main = await handleCallbackQuery(
     { id: 'p7', data: `MainMarkup v1|${CHAT_ID}`, message: { chat: { id: CHAT_ID }, message_id: 3 }, from: { id: 2 } },

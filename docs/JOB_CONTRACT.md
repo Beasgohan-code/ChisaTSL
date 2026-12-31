@@ -35,9 +35,11 @@ transport only toasts).
 
 Two authority rules apply to every payload:
 
-1. **The panel's chat is authoritative.** `ADMIN <action>|<chat_id>`,
+1. **The panel's chat is authoritative.** `ADMIN <action>|<chat_id>|<page>`,
    `VSkip|<chat_id>`, `AutoplayToggle|<chat_id>` and `GetSuggestions|<chat_id>`
    ignore the embedded id and pass the message's own chat as `target_chat_id`.
+   The optional `<page>` field (`m` = player, `0`..`2` = controls menu) is only
+   used to re-render the keyboard after the action; it never reaches a payload.
 2. **No credentials in payloads.** Only ids, titles, urls, modes and counts —
    never a token, session string or API key (`lib/config.js` keeps those out of
    the control plane entirely).

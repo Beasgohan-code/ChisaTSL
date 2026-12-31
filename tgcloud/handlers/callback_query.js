@@ -33,7 +33,7 @@ import {
   dropFilterClearRequest,
 } from '../lib/content.js';
 import { preloadLanguage, t, tr, trf } from '../lib/i18n.js';
-import { fmtSecs, pbtn } from '../lib/panels.js';
+import { fmtSecs, mainRows, menuPagesRows, pbtn } from '../lib/panels.js';
 import { voteSkip } from '../lib/cmd_music.js';
 import { nowPlayingReply } from '../lib/replies.js';
 import { captureError } from '../lib/error_log.js';
@@ -1072,7 +1072,14 @@ async function handleCallbackQueryImpl(query, ctx = {}) {
   // embedded chat id is never trusted (`admins/mod.rs:677`); the panel's chat
   // is authoritative.
   if (data.startsWith('ADMIN ')) {
+    // `ADMIN <action>|<chat>` (messages sent before the page was added) or
+    // `ADMIN <action>|<chat>|<page>` where `<page>` is `m` for the main player
+    // or `0`..`2` for the Controls menu. The page lets the isolate re-render the
+    // keyboard it was pressed on, so the ⏯ label matches the new state.
+    const [, headRaw, , panelPageRaw] = `|${data}`.split('|');
     const head = data.slice('ADMIN '.length).split('|')[0] || '';
+    const panelPage = panelPageRaw === 'm' ? 'm'
+      : (/^[0-2]$/.test(String(panelPageRaw ?? '')) ? Number(panelPageRaw) : null);
     const targetChatId = chatId;
     const canPlay = isPrivate || isAdmin || (await canModerate())
       || (await canControlPlaybackHere(db, chatId, query.from?.id, { isPrivate, isAdmin }));
@@ -1229,7 +1236,54 @@ async function handleCallbackQueryImpl(query, ctx = {}) {
       seek_seconds: SECONDS[head] ?? null,
       target_chat_id: targetChatId,
     });
-    return { ok: true, action: 'ADMIN', admin_action: head, job_id: job.job_id, chat_id: targetChatId };
+
+    // Upstream re-renders the panel after every action; a stale ⏯ or mute icon
+    // makes the next press a guess. Only the keyboard is edited (the caption is
+    // the runtime's), and only when the callback says which panel it came from.
+    let refreshed = false;
+    if (panelPage !== null && messageId && db?.get) {
+      const after = await db.get(
+        'SELECT status, current_track_json, position_sec, duration_sec FROM playback_sessions WHERE chat_id = ?',
+        [targetChatId],
+      );
+      // Nothing playing → the player card is gone, so there is no panel to refresh.
+      if (after?.current_track_json) {
+        let track = null;
+        try {
+          track = JSON.parse(after.current_track_json);
+        } catch {
+          track = null;
+        }
+        const paused = after.status === 'paused';
+        const autoplay = (await getSetting(db, targetChatId, 'autoplay', '1')) === '1';
+        const vidid = String(track?.track_id ?? '0');
+        const markup = {
+          inline_keyboard: panelPage === 'm'
+            ? mainRows({
+              chatId: targetChatId,
+              vidid,
+              played: fmtSecs(Number(after.position_sec ?? 0)),
+              duration: fmtSecs(Number(after.duration_sec ?? 0)),
+              percent: after.duration_sec
+                ? Math.min(100, (Number(after.position_sec ?? 0) / Number(after.duration_sec)) * 100)
+                : 0,
+              paused,
+              autoplay,
+              lang,
+            })
+            : menuPagesRows({ chatId: targetChatId, vidid, page: panelPage, paused, lang }),
+        };
+        try {
+          await editMarkup(markup);
+          refreshed = true;
+        } catch {
+          refreshed = false;
+        }
+      }
+    }
+    return {
+      ok: true, action: 'ADMIN', admin_action: head, job_id: job.job_id, chat_id: targetChatId, panel_refreshed: refreshed,
+    };
   }
 
   if (data.startsWith('VSkip|')) {

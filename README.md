@@ -12,7 +12,7 @@ the persistent Rust voice-chat runtime (`tgcalls` / `ferogram`).
 | Canonical commands / aliases | **255 / 328** (regenerated from the upstream sources) |
 | Commands with a wired handler | **255** (`UNHANDLED_COMMANDS === []`) |
 | SQLite tables | **39** |
-| Automated tests | **274** (`npm test`, no network, no secrets) |
+| Automated tests | **277** (`npm test`, no network, no secrets) |
 | Reply coverage | **510/510** dispatches answered (`node scripts/audit_replies.mjs`) |
 | Verified live on Telegram | **No** — deployment and voice-chat playback need your credentials |
 
@@ -59,7 +59,7 @@ the persistent Rust voice-chat runtime (`tgcalls` / `ferogram`).
 ## Run tests
 
 ```bash
-npm test                        # 274 tests, real in-memory node:sqlite
+npm test                        # 277 tests, real in-memory node:sqlite
 node scripts/audit_replies.mjs  # 510 dispatches → answered / silent / errors
 ```
 

@@ -202,12 +202,12 @@ export function mainRows({
   return [
     [pbtn(`${played} ${bar} ${duration}`, 'GetTimer', paused ? 'primary' : 'success', 'TIMER')],
     [
-      pbtn(panelText(paused ? 'panel_btn_resume' : 'panel_btn_pause', paused ? 'ʀᴇsᴜᴍᴇ' : 'ᴘᴀᴜsᴇ', lang), `ADMIN Pp|${chatId}`, ppStyle, ppEmoji),
-      pbtn(panelText('panel_btn_skip', 'sᴋɪᴘ', lang), `ADMIN Skip|${chatId}`, 'primary', 'NEXT_TRACK'),
+      pbtn(panelText(paused ? 'panel_btn_resume' : 'panel_btn_pause', paused ? 'ʀᴇsᴜᴍᴇ' : 'ᴘᴀᴜsᴇ', lang), `ADMIN Pp|${chatId}|m`, ppStyle, ppEmoji),
+      pbtn(panelText('panel_btn_skip', 'sᴋɪᴘ', lang), `ADMIN Skip|${chatId}|m`, 'primary', 'NEXT_TRACK'),
     ],
     [
-      pbtn(panelText('panel_btn_replay', 'ʀᴇᴘʟᴀʏ', lang), `ADMIN Replay|${chatId}`, 'primary', 'REPEAT'),
-      pbtn(panelText('panel_btn_stop', 'sᴛᴏᴘ', lang), `ADMIN Stop|${chatId}`, 'danger', 'STOP'),
+      pbtn(panelText('panel_btn_replay', 'ʀᴇᴘʟᴀʏ', lang), `ADMIN Replay|${chatId}|m`, 'primary', 'REPEAT'),
+      pbtn(panelText('panel_btn_stop', 'sᴛᴏᴘ', lang), `ADMIN Stop|${chatId}|m`, 'danger', 'STOP'),
     ],
     [
       pbtn(panelText('panel_btn_playlist', 'ᴘʟᴀʏʟɪsᴛ', lang), `add_playlist ${vidid}`, 'success', 'PLUS'),
@@ -241,13 +241,13 @@ export function menuPagesRows({
   if (page === 0) {
     return [
       [
-        pbtn(panelText(paused ? 'panel_btn_resume' : 'panel_btn_pause', paused ? 'ʀᴇsᴜᴍᴇ' : 'ᴘᴀᴜsᴇ', lang), `ADMIN Pp|${chatId}`, paused ? 'success' : 'primary', paused ? 'PLAY' : 'PAUSE'),
-        pbtn(panelText('panel_btn_skip', 'sᴋɪᴘ', lang), `ADMIN Skip|${chatId}`, 'primary', 'NEXT_TRACK'),
-        pbtn(panelText('panel_btn_stop', 'sᴛᴏᴘ', lang), `ADMIN Stop|${chatId}`, 'danger', 'STOP'),
+        pbtn(panelText(paused ? 'panel_btn_resume' : 'panel_btn_pause', paused ? 'ʀᴇsᴜᴍᴇ' : 'ᴘᴀᴜsᴇ', lang), `ADMIN Pp|${chatId}|${page}`, paused ? 'success' : 'primary', paused ? 'PLAY' : 'PAUSE'),
+        pbtn(panelText('panel_btn_skip', 'sᴋɪᴘ', lang), `ADMIN Skip|${chatId}|${page}`, 'primary', 'NEXT_TRACK'),
+        pbtn(panelText('panel_btn_stop', 'sᴛᴏᴘ', lang), `ADMIN Stop|${chatId}|${page}`, 'danger', 'STOP'),
       ],
       [
         pbtn(panelText('panel_btn_queue', 'ǫᴜᴇᴜᴇ', lang), `GetQueued g|${vidid}`, 'primary', 'QUEUE_LIST'),
-        pbtn(panelText('panel_btn_loop', 'ʟᴏᴏᴘ', lang), `ADMIN Loop|${chatId}`, 'primary', 'REPEAT'),
+        pbtn(panelText('panel_btn_loop', 'ʟᴏᴏᴘ', lang), `ADMIN Loop|${chatId}|${page}`, 'primary', 'REPEAT'),
       ],
       nav,
     ];
@@ -255,11 +255,11 @@ export function menuPagesRows({
   if (page === 1) {
     return [
       [
-        pbtn(panelText('panel_btn_mute', 'ᴍᴜᴛᴇ', lang), `ADMIN Mute|${chatId}`, 'danger', 'VOLUME_MUTE'),
-        pbtn(panelText('panel_btn_unmute', 'ᴜɴᴍᴜᴛᴇ', lang), `ADMIN Unmute|${chatId}`, 'success', 'VOLUME_UP'),
+        pbtn(panelText('panel_btn_mute', 'ᴍᴜᴛᴇ', lang), `ADMIN Mute|${chatId}|${page}`, 'danger', 'VOLUME_MUTE'),
+        pbtn(panelText('panel_btn_unmute', 'ᴜɴᴍᴜᴛᴇ', lang), `ADMIN Unmute|${chatId}|${page}`, 'success', 'VOLUME_UP'),
       ],
       [
-        pbtn(panelText('panel_btn_shuffle', 'sʜᴜғғʟᴇ', lang), `ADMIN Shuffle|${chatId}`, 'primary', 'SHUFFLE'),
+        pbtn(panelText('panel_btn_shuffle', 'sʜᴜғғʟᴇ', lang), `ADMIN Shuffle|${chatId}|${page}`, 'primary', 'SHUFFLE'),
         pbtn(panelText('panel_btn_vote_skip', 'ᴠᴏᴛᴇ-sᴋɪᴘ', lang), `VSkip|${chatId}`, 'primary', 'USERS_GROUP'),
       ],
       nav,
@@ -267,12 +267,12 @@ export function menuPagesRows({
   }
   return [
     [
-      pbtn('-10s', `ADMIN 1|${chatId}`, 'primary', 'PREVIOUS_TRACK'),
-      pbtn('+10s', `ADMIN 2|${chatId}`, 'primary', 'NEXT_TRACK'),
+      pbtn('-10s', `ADMIN 1|${chatId}|${page}`, 'primary', 'PREVIOUS_TRACK'),
+      pbtn('+10s', `ADMIN 2|${chatId}|${page}`, 'primary', 'NEXT_TRACK'),
     ],
     [
-      pbtn('-30s', `ADMIN 3|${chatId}`, 'primary', 'BACK_ARROW'),
-      pbtn('+30s', `ADMIN 4|${chatId}`, 'primary', 'FORWARD_ARROW'),
+      pbtn('-30s', `ADMIN 3|${chatId}|${page}`, 'primary', 'BACK_ARROW'),
+      pbtn('+30s', `ADMIN 4|${chatId}|${page}`, 'primary', 'FORWARD_ARROW'),
     ],
     nav,
   ];
