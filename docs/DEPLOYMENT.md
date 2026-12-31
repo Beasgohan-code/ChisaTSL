@@ -32,7 +32,7 @@ npx tgcloud push
 4. Verify locally before pushing (no network, no secrets):
 
 ```bash
-npm test                         # 156 tests on real in-memory node:sqlite
+npm test                         # 164 tests on real in-memory node:sqlite
 node scripts/audit_replies.mjs   # 502 dispatches: answered/silent/errors
 ```
 

@@ -53,6 +53,25 @@ function formatUptime(totalSeconds = 0) {
   return bits.join(' ');
 }
 
+/** `state.can_control_playback` for callback callers (owner/sudo, auth, admin). */
+async function canControlPlaybackHere(db, chatId, userId, { isPrivate = false, isAdmin = false } = {}) {
+  if (isPrivate || isAdmin) return true;
+  if (!userId) return false;
+  if (db?.get) {
+    const sudo = await db.get('SELECT user_id FROM sudo_users WHERE user_id = ?', [userId]);
+    if (sudo) return true;
+    const auth = await db.get('SELECT value FROM chat_settings WHERE chat_id = ? AND key = ?', [
+      chatId, `auth_user:${userId}`,
+    ]);
+    if (auth) return true;
+    const nonadmin = await db.get('SELECT value FROM chat_settings WHERE chat_id = ? AND key = ?', [
+      chatId, 'group_auth',
+    ]);
+    if (nonadmin?.value === '1') return true;
+  }
+  return false;
+}
+
 /** Counts behind the stats panels (`overall_stats_panel`, `stats_*_body`). */
 async function statsCounts(db) {
   const one = async (sql, params = []) => {
@@ -876,12 +895,40 @@ export default async function handleCallbackQuery(query, ctx = {}) {
     return { ok: true, action: 'GetTimer', position_sec: Number(session?.position_sec ?? 0) };
   }
 
-  // `ADMIN <Action>|<chat_id>` — the transport buttons inside the panel.
+  // `ADMIN <Action>|<chat_id>` — the transport buttons inside the panel. The
+  // embedded chat id is never trusted (`admins/mod.rs:677`); the panel's chat
+  // is authoritative.
   if (data.startsWith('ADMIN ')) {
-    const [head, chatRaw] = data.slice('ADMIN '.length).split('|');
-    const targetChatId = Number(chatRaw) || chatId;
+    const head = data.slice('ADMIN '.length).split('|')[0] || '';
+    const targetChatId = chatId;
+    const canPlay = isPrivate || isAdmin || (await canModerate())
+      || (await canControlPlaybackHere(db, chatId, query.from?.id, { isPrivate, isAdmin }));
+    if (!canPlay) {
+      await answer(tr('admin_playback_only_alert', lang), true);
+      return { ok: false, action: 'ADMIN', error: 'admin_only', head };
+    }
+    const who = query.from?.first_name || query.from?.username || 'admin';
+    const session = db?.get
+      ? await db.get('SELECT status, current_track_json, volume, position_sec, duration_sec FROM playback_sessions WHERE chat_id = ?', [chatId])
+      : null;
+    const setSession = async (patch) => {
+      if (!db?.run) return;
+      const keys = Object.keys(patch);
+      await db.run(
+        `INSERT INTO playback_sessions (chat_id, updated_at, ${keys.join(', ')})
+         VALUES (?, ?, ${keys.map(() => '?').join(', ')})
+         ON CONFLICT(chat_id) DO UPDATE SET ${keys.map((k) => `${k} = excluded.${k}`).join(', ')}, updated_at = excluded.updated_at`,
+        [chatId, Date.now(), ...keys.map((k) => patch[k])],
+      );
+    };
+    const queued = db?.get
+      ? await db.get('SELECT COUNT(*) AS c FROM queues WHERE chat_id = ?', [chatId])
+      : null;
+
     const ADMIN_ACTIONS = {
       Pp: 'runtime.toggle_pause',
+      Pause: 'runtime.pause',
+      Resume: 'runtime.resume',
       Skip: 'runtime.skip',
       Replay: 'runtime.replay',
       Stop: 'runtime.stop',
@@ -900,12 +947,80 @@ export default async function handleCallbackQuery(query, ctx = {}) {
       await answer(t('unknown_callback'), true);
       return { ok: false, action: 'ADMIN', error: 'unknown_action', head };
     }
+
+    switch (head) {
+      case 'Pp': {
+        const paused = session?.status !== 'paused';
+        await setSession({ status: paused ? 'paused' : 'playing' });
+        await answer(trf(paused ? 'admin_paused_by' : 'admin_resumed_by', lang, [escapeHtml(who)]));
+        break;
+      }
+      case 'Pause':
+        await setSession({ status: 'paused' });
+        await answer(tr('admin_paused', lang));
+        break;
+      case 'Resume':
+        await setSession({ status: 'playing' });
+        await answer(tr('admin_resumed', lang));
+        break;
+      case 'Replay':
+        if (!session?.current_track_json) {
+          await answer(tr('admin_nothing_to_replay', lang));
+          return { ok: false, action: 'ADMIN', state: 'nothing_to_replay' };
+        }
+        await answer(tr('admin_replaying', lang));
+        break;
+      case 'Skip':
+        await answer(tr('admin_skipped', lang));
+        break;
+      case 'Stop':
+        if (db?.run) await db.run('DELETE FROM queues WHERE chat_id = ?', [chatId]);
+        await setSession({ status: 'idle', current_track_json: null, position_sec: 0 });
+        await answer(tr('admin_stopped', lang));
+        break;
+      case 'Mute':
+        await setSession({ volume: 0 });
+        await answer(tr('admin_muted', lang));
+        break;
+      case 'Unmute':
+        await setSession({ volume: 100 });
+        await answer(tr('admin_unmuted', lang));
+        break;
+      case 'Shuffle':
+        await answer(trf('admin_shuffled', lang, [Number(queued?.c ?? 0)]));
+        break;
+      case 'Loop': {
+        // Off → Queue → Single(1) → Off, exactly the `LoopMode` cycle.
+        const cycles = ['Off', 'Queue', 'Single(1)'];
+        const current = (await getSetting(db, chatId, 'loop_mode', 'Off')) || 'Off';
+        const next = cycles[(cycles.indexOf(current) + 1) % cycles.length];
+        await setChatSetting(db, chatId, 'loop_mode', next);
+        await answer(trf('admin_loop_alert', lang, [next]));
+        break;
+      }
+      case '1':
+      case '2':
+      case '3':
+      case '4': {
+        const current = Number(session?.position_sec ?? 0);
+        const delta = (head === '1' || head === '3') ? -SECONDS[head] : SECONDS[head];
+        const pos = Math.max(0, current + delta);
+        const key = {
+          1: 'admin_seek_back_10', 2: 'admin_seek_fwd_10', 3: 'admin_seek_back_30', 4: 'admin_seek_fwd_30',
+        }[head];
+        await answer(trf(key, lang, [fmtSecs(pos)]));
+        break;
+      }
+      default:
+        await answer();
+        break;
+    }
+
     const job = await enqueuePanelJob(type, {
       action: head,
       seek_seconds: SECONDS[head] ?? null,
       target_chat_id: targetChatId,
     });
-    await answer();
     return { ok: true, action: 'ADMIN', admin_action: head, job_id: job.job_id, chat_id: targetChatId };
   }
 

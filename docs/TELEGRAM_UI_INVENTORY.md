@@ -465,6 +465,26 @@ and/or `sudo_broadcast_users` lines.
 the same situation as upstream's non-`mtproto` build — so the command answers
 `sudo_assistant_broadcast_unavailable` and sends nothing.
 
+### Now-playing panel transport (`ADMIN <action>|<chat_id>`)
+
+The panel's transport row is `admins/mod.rs:677`. The embedded chat id is
+ignored — the panel's own chat is authoritative — and the caller must have
+playback control (admin, `auth_user:<id>`, `group_auth` chat, owner/sudo or a
+private chat), otherwise the alert is `admin_playback_only_alert`.
+
+Each button toasts the upstream string and then posts the matching
+`runtime.*` job: `Pp` (`admin_paused_by`/`admin_resumed_by` with the caller's
+name, flipping `playback_sessions.status`), `Pause`/`Resume`
+(`admin_paused`/`admin_resumed`), `Replay` (`admin_replaying`, or
+`admin_nothing_to_replay` when no track is loaded), `Skip` (`admin_skipped`),
+`Stop` (`admin_stopped`, clearing `queues` and the session track), `Mute` /
+`Unmute` (`admin_muted`/`admin_unmuted`, volume 0/100), `Shuffle`
+(`admin_shuffled {n}`), `Loop` (`admin_loop_alert`, cycling `Off → Queue →
+Single(1) → Off` through `chat_settings.loop_mode`), and the four seek buttons
+(`admin_seek_back_10`, `admin_seek_fwd_10`, `admin_seek_back_30`,
+`admin_seek_fwd_30` with the resulting `mm:ss`). An unknown action answers
+`unknown_callback` and posts nothing.
+
 ### Stats navigation (`/stats` card, `GlobalStats`, `TopOverall`, `GetStatsNow <view>`)
 
 `GlobalStats` edits the caption to `📊 ʙᴏᴛ sᴛᴀᴛɪsᴛɪᴄs` + `bot_statistics_title` +
