@@ -6,7 +6,7 @@ not at this repo. Everything below is implemented in `tgcloud/` and covered by
 `npm test`._
 
 Last verified: 40 tests green (`npm test`), `node scripts/audit_replies.mjs` →
-**502/502 dispatches answered, 0 silent, 0 errors**.
+**508/508 dispatches answered, 0 silent, 0 errors**.
 
 ## 1. String catalogue (all 50 locales)
 

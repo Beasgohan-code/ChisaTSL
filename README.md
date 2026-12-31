@@ -12,7 +12,7 @@ the persistent Rust voice-chat runtime (`tgcalls` / `ferogram`).
 | Canonical commands / aliases | **254 / 326** (regenerated from the upstream sources) |
 | Commands with a wired handler | **254** (`UNHANDLED_COMMANDS === []`) |
 | SQLite tables | **39** |
-| Automated tests | **263** (`npm test`, no network, no secrets) |
+| Automated tests | **267** (`npm test`, no network, no secrets) |
 | Reply coverage | **508/508** dispatches answered (`node scripts/audit_replies.mjs`) |
 | Verified live on Telegram | **No** — deployment and voice-chat playback need your credentials |
 
@@ -40,6 +40,7 @@ the persistent Rust voice-chat runtime (`tgcalls` / `ferogram`).
   - `SERVERLESS_ARCHITECTURE_AUDIT.md`
   - `FEATURE_PARITY_MATRIX.md`
   - `COMMAND_INVENTORY.md` — every command, alias, scope and handler
+  - `JOB_CONTRACT.md` — every `runtime.*` job the isolate enqueues, with its payload keys
   - `TELEGRAM_UI_INVENTORY.md`
   - `DATABASE_AUDIT.md`
   - `SECURITY_AUDIT.md`
@@ -51,13 +52,14 @@ the persistent Rust voice-chat runtime (`tgcalls` / `ferogram`).
 - **`scripts/audit_replies.mjs`** — dispatches every command as sudo and as a plain user
   and reports any silent/erroring command
 - **`tests/`** — `serverless.test.mjs`, `playback_slice.test.mjs`, `music_management.test.mjs`,
+  `job_contract.test.mjs`,
   `command_parity.test.mjs` (all 254 commands × 3 roles + reply coverage),
   `callback_ui.test.mjs` (every emitted callback), `docs.test.mjs` (doc/code drift)
 
 ## Run tests
 
 ```bash
-npm test                        # 263 tests, real in-memory node:sqlite
+npm test                        # 267 tests, real in-memory node:sqlite
 node scripts/audit_replies.mjs  # 508 dispatches → answered / silent / errors
 ```
 

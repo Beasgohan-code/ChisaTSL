@@ -80,8 +80,8 @@ Ported control plane (`tgcloud/`), measured in this sandbox:
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Unit/integration suite | `npm test` | **263/263 pass** on real in-memory `node:sqlite` |
-| Reply coverage | `node scripts/audit_replies.mjs` | **502/502 dispatches answered, 0 silent, 0 errors** |
+| Unit/integration suite | `npm test` | **267/267 pass** on real in-memory `node:sqlite` |
+| Reply coverage | `node scripts/audit_replies.mjs` | **508/508 dispatches answered, 0 silent, 0 errors** |
 | Command surface | `tests/command_parity.test.mjs` | 326 aliases → 254 canonical, `UNHANDLED_COMMANDS === []` |
 | Callback surface | `tests/callback_ui.test.mjs` | every emitted `callback_data` is dispatched |
 | Localized templates | `tests/command_parity.test.mjs` | no rendered reply leaves an unfilled `{n}` |
@@ -90,6 +90,7 @@ Ported control plane (`tgcloud/`), measured in this sandbox:
 | Antiflood & locks | `tests/antiflood.test.mjs` | `antiflood_v2` bounds, all six actions, timer + consecutive windows, legacy `flood_limit` migration, 17 lock types, message-kind classification |
 | Media tools | `tests/media_tools.test.mjs` | reply scope, protected-content refusal, 8 MiB limits, validated pack links, `runtime.media_upload` job payloads |
 | Sudo vars | `tests/sudo_vars.test.mjs` | name validation, secret-name rejection, upper-cased round trip, `/set_var` → operator config |
+| Job contract | `tests/job_contract.test.mjs` | every emitted `runtime.*` type is documented, every static payload key is documented, envelope + authority rules pinned |
 | Media cards | `tests/media_cards.test.mjs` | `sudo_vars` → env → default config precedence, `file_id` reuse through `media_cache`, `START_VIDEO_URL=off`, 400/404 text fallback, `/ping` measured probe and caption edit |
 | Help grid | `tests/serverless.test.mjs`, `tests/callback_ui.test.mjs` | 25 categories, 4 cols × 6 rows, 2 pages, exact nav callbacks |
 
@@ -118,3 +119,9 @@ commands still validate, refuse and answer entirely in-isolate:
 animations, oversized media and protected/cross-chat replies with the upstream
 literals, so the worker only ever receives a request that would have succeeded
 upstream.
+
+The full queue contract — envelope columns, every `runtime.*` type, the two
+authority rules for chat ids and the retry/failure policy — lives in
+[`JOB_CONTRACT.md`](JOB_CONTRACT.md). `tests/job_contract.test.mjs` keeps it
+honest in both directions: a new job type or a new payload key fails the suite
+until the contract is updated.

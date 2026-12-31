@@ -35,7 +35,7 @@ _References to `src/...` and `strings/...` point at the upstream `Beasgohan-code
   upstream `usable_translation` placeholder checks; premium emoji registry (150 IDs
   + Fiona packs), `rich_md`, `truncate_html`, `ui_cards`, activity cards ported 1:1.
 - Every command answers: `tgcloud/lib/replies.js` plus denial replies; verified by
-  `node scripts/audit_replies.mjs` (**502/502 dispatches answered, 0 silent**).
+  `node scripts/audit_replies.mjs` (**508/508 dispatches answered, 0 silent**).
 - Live group behaviour wired: locks delete (all 17 `chat_locks::LOCK_TYPES`), blacklisted
   words/sticker packs delete or punish, anti-abuse/NSFW/bio-link guards fire, antiflood v2
   (`antiflood_v2`: consecutive + timer window, `ban|mute|kick|delete|tban|tmute`, `/clearflood`
@@ -43,7 +43,7 @@ _References to `src/...` and `strings/...` point at the upstream `Beasgohan-code
   auto-delete schedules jobs, saved filters auto-reply, AFK notices fire, `/raid on` declines
   join requests, welcome/goodbye greetings render `{mention}`, `{chat}`, `{count}` with
   clean-welcome deletion.
-- Automated tests: **263 tests** (`npm test`) on real in-memory `node:sqlite`.
+- Automated tests: **267 tests** (`npm test`) on real in-memory `node:sqlite`.
 
 ## Phase 3 — Remaining External / Production Work
 | Item | Why it is not done here | Owner action |

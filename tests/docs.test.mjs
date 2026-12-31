@@ -43,6 +43,7 @@ test('docs directory is complete and non-empty', () => {
     'DEPLOYMENT.md',
     'ENVIRONMENT.md',
     'FEATURE_PARITY_MATRIX.md',
+    'JOB_CONTRACT.md',
     'MIGRATION_ROADMAP.md',
     'SECURITY_AUDIT.md',
     'SERVERLESS_ARCHITECTURE_AUDIT.md',
